@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: aiAssistantBackend
+  profiles:
+    active: local
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: <your_database_url>
+    username: <your_username>
+    password: <your_password>
+  data:
+    redis:
+      host: <localhost | your_redis_host>
+      port: <6379 | your_redis_port>
+      password:
+      database: 0
+
+mybatis:
+  # Mapper XML 文件位置
+  mapper-locations: classpath:mapper/*.xml
+  # 实体类包路径（别名）
+  type-aliases-package: asia.lynne.aiassistantbackend.entity
+  configuration:
+    # 开启驼峰命名转换
+    map-underscore-to-camel-case: true
+    # 打印 SQL 语句
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+
+jwt:
+  secret: <your-secret-key-must-be-at-least-256-bits-long-for-hs256-algorithm-please-change-this-in-production>
+  access-token-expiration: 3600000
+  refresh-token-expiration: 604800000
