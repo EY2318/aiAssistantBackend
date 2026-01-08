@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" 
+    "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="asia.lynne.aiassistantbackend.mapper.ChatMessageMapper">
+
+    <!-- 结果映射 -->
+    <resultMap id="ChatMessageResultMap" type="asia.lynne.aiassistantbackend.entity.ChatMessageForStore">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="session_id" property="sessionId"/>
+        <result column="messages_json" property="messagesJson"/>
+        <result column="message_count" property="messageCount"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <!-- 获取用户的会话消息 -->
+    <select id="findByUserIdAndSessionId" resultMap="ChatMessageResultMap">
+        SELECT 
+            id, user_id, session_id, messages_json, message_count, created_at, updated_at
+        FROM ai_assistant.chat_messages
+        WHERE user_id = #{userId}
+        AND (session_id = #{sessionId} OR (session_id IS NULL AND #{sessionId} IS NULL))
+    </select>
+
+    <!-- 保存或更新会话消息 -->
+    <insert id="saveOrUpdate" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO ai_assistant.chat_messages 
+            (user_id, session_id, messages_json, message_count, created_at, updated_at)
+        VALUES 
+            (#{userId}, #{sessionId}, #{messagesJson}, #{messageCount}, NOW(), NOW())
+        ON CONFLICT (user_id, session_id)
+        DO UPDATE SET
+            messages_json = EXCLUDED.messages_json,
+            message_count = EXCLUDED.message_count,
+            updated_at = NOW()
+        RETURNING id, user_id, session_id, messages_json, message_count, created_at, updated_at
+    </insert>
+
+    <!-- 删除用户的会话消息 -->
+    <delete id="deleteByUserIdAndSessionId">
+        DELETE FROM ai_assistant.chat_messages
+        WHERE user_id = #{userId}
+        AND (session_id = #{sessionId} OR (session_id IS NULL AND #{sessionId} IS NULL))
+    </delete>
+
+    <!-- 清空用户的所有会话消息 -->
+    <delete id="deleteAllByUserId">
+        DELETE FROM ai_assistant.chat_messages
+        WHERE user_id = #{userId}
+    </delete>
+
+</mapper>

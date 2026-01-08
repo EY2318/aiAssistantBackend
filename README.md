@@ -6,59 +6,267 @@
 
 ### PostgreSQL 数据库部署（带 pgvector 插件）
 
-#### 1. 创建持久化存储卷
 ```bash
+# 创建持久化存储卷，确保数据持久化
 docker volume create pgvector_data
-```
 
-#### 2. 拉取镜像
-```bash
+# 拉取 pgvector 镜像（PostgreSQL 14 with pgvector 插件）
 docker pull pgvector/pgvector:pg14
-```
 
-#### 3. 运行容器
-```bash
+# 运行 PostgreSQL 容器
 docker run -d \
   --name pgvector \
-  -e POSTGRES_USER=ey2318 \
-  -e POSTGRES_PASSWORD=gaku2318 \
-  -e POSTGRES_DB=ey2318 \
-  -p 35432:5432 \
-  -v pgvector_data:/var/lib/postgresql/data \
-  --restart unless-stopped \
-  pgvector/pgvector:pg14
+  -e POSTGRES_USER=ey2318 \                    # 数据库用户名
+  -e POSTGRES_PASSWORD=gaku2318 \               # 数据库密码
+  -e POSTGRES_DB=ey2318 \                       # 数据库名称
+  -p 35432:5432 \                               # 端口映射：宿主机35432 -> 容器5432
+  -v pgvector_data:/var/lib/postgresql/data \   # 挂载数据卷，数据持久化
+  --restart unless-stopped \                    # 自动重启策略
+  pgvector/pgvector:pg14                        # 镜像名称
 ```
 
 ### Redis 部署
 
-#### 1. 创建持久化存储卷
 ```bash
+# 创建持久化存储卷，确保数据持久化
 docker volume create redis-data
-```
 
-#### 2. 拉取镜像
-```bash
+# 拉取 Redis 7 镜像
 docker pull redis:7
-```
 
-#### 3. 启动容器
-```bash
+# 运行 Redis 容器
 docker run -d \
   --name my-redis \
-  -p 36379:6379 \
-  -v redis-data:/data \
-  redis:7 \
-  redis-server --appendonly yes
+  -p 36379:6379 \                               # 端口映射：宿主机36379 -> 容器6379
+  -v redis-data:/data \                         # 挂载数据卷，数据持久化
+  redis:7 \                                     # 镜像名称
+  redis-server --appendonly yes                 # 启用 AOF 持久化
 ```
 
 ## 快速开始
 
 1. 确保 PostgreSQL 和 Redis 服务已启动
-2. 执行数据库初始化脚本：`src/main/resources/sql/user_tables.sql`
+2. 执行数据库初始化脚本：
+   ```bash
+   psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/user_tables.sql
+   psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/chat_messages.sql
+   ```
 3. 配置 `application-local.yml` 中的数据库和 Redis 连接参数
 4. 运行应用程序：`./mvnw spring-boot:run`
 
 详细 API 文档请参考 [API.md](API.md)
+
+## 配置文件说明
+
+### 主配置文件：application.yml
+
+主配置文件包含应用的基本配置，包括数据源、Redis、JWT、RAG 和 PgVector 等配置。
+
+```yaml
+spring:
+  application:
+    name: aiAssistantBackend
+  profiles:
+    active: local                              # 激活的配置文件
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: <your_database_url>                   # 数据库连接 URL
+    username: <your_username>                  # 数据库用户名
+    password: <your_password>                  # 数据库密码
+  data:
+    redis:
+      host: <localhost | your_redis_host>      # Redis 主机地址
+      port: <6379 | your_redis_port>           # Redis 端口
+      password:                                # Redis 密码（可选）
+      database: 0                              # Redis 数据库索引
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml     # Mapper XML 文件位置
+  type-aliases-package: asia.lynne.aiassistantbackend.entity  # 实体类包路径
+  configuration:
+    map-underscore-to-camel-case: true         # 开启驼峰命名转换
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl  # 打印 SQL 语句
+
+jwt:
+  secret: <your-secret-key>                    # JWT 密钥（必须至少 256 位）
+  access-token-expiration: 3600000             # Access Token 有效期（1小时，毫秒）
+  refresh-token-expiration: 604800000          # Refresh Token 有效期（7天，毫秒）
+
+langchain4j:
+  community:
+    dashscope:
+      chat-model:
+        api-key: <API-KEY>                     # 通义千问 API Key
+        model-name: qwen-vl-max                # 聊天模型名称
+      embedding-model:
+        api-key: <API-KEY>                     # 通义千问 API Key
+        model-name: text-embedding-v4          # 嵌入模型名称
+
+# RAG 文档切割配置
+rag:
+  document:
+    max-chunk-size: 1000                       # 文档切割最大字符数
+    chunk-overlap: 200                         # 文档切割重叠字符数
+    max-results: 5                             # 检索时最多返回的结果数
+    min-score: 0.75                            # 检索最低相似度分数
+
+# 会话记忆配置
+chat:
+  memory:
+    max-messages: 10                           # 保留的最大消息数量
+
+# PgVector 向量数据库配置
+pgvector:
+  host: ey2318-VMware-Virtual-Platform         # 数据库主机地址
+  port: 35432                                  # 数据库端口
+  database: ey2318                             # 数据库名称
+  user: ey2318                                 # 数据库用户名
+  password: gaku2318                           # 数据库密码
+  table: my_embeddings                         # 向量表名称
+```
+
+### 环境配置文件：application-local.yml
+
+创建 `application-local.yml` 文件用于本地开发环境配置，覆盖主配置文件中的占位符：
+
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:35432/ey2318
+    username: ey2318
+    password: gaku2318
+  data:
+    redis:
+      host: localhost
+      port: 36379
+      password:                                # 如果没有密码则留空
+
+jwt:
+  secret: your-secret-key-must-be-at-least-256-bits-long-for-hs256-algorithm-please-change-this-in-production
+
+langchain4j:
+  community:
+    dashscope:
+      chat-model:
+        api-key: your-dashscope-api-key
+      embedding-model:
+        api-key: your-dashscope-api-key
+```
+
+## 数据库表说明
+
+### SQL 脚本位置
+
+所有数据库初始化脚本位于 `src/main/resources/sql/` 目录下。
+
+### 表结构
+
+#### users 表 - 用户表
+
+存储用户账户信息，包括用户名、密码、邮箱、角色等。
+
+#### chat_messages 表 - 会话消息表
+
+存储用户的会话消息记忆窗口，仅保留最近的消息用于上下文。
+
+```sql
+CREATE TABLE ai_assistant.chat_messages (
+    id BIGSERIAL PRIMARY KEY,                  -- 消息 ID（自增主键）
+    user_id BIGINT NOT NULL,                   -- 用户 ID
+    session_id VARCHAR(100),                   -- 会话 ID（可选，支持多会话）
+    messages_json JSONB NOT NULL,              -- 消息 JSON 数据（仅保留最近的 10 条）
+    message_count INTEGER DEFAULT 0,           -- 当前保存的消息数量（记忆窗口大小）
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  -- 创建时间
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  -- 更新时间
+    CONSTRAINT fk_chat_messages_user FOREIGN KEY (user_id) REFERENCES ai_assistant.users(id) ON DELETE CASCADE
+);
+```
+
+**字段说明：**
+- `id`: 消息唯一标识，自增主键
+- `user_id`: 用户 ID，作为记忆隔离的标识
+- `session_id`: 会话 ID，可选，支持同一用户的多会话场景
+- `messages_json`: 存储序列化后的聊天消息列表（仅保留最近的 10 条，用于记忆窗口）
+- `message_count`: 当前保存的消息数量（记忆窗口大小，通常为 10）
+- `created_at`: 记录创建时间
+- `updated_at`: 记录更新时间
+
+**索引：**
+- `idx_chat_messages_user_id`: 用户 ID 索引
+- `idx_chat_messages_session_id`: 会话 ID 索引
+- `idx_chat_messages_user_session`: 用户和会话联合唯一索引
+- `idx_chat_messages_user_single`: 单会话模式唯一索引
+
+**MemoryId 格式：**
+- 简单模式：直接使用 `user_id`（如：123）
+- 扩展模式：使用 `user_id:session_id`（如：123:session-001）
+
+**存储策略：**
+- `chat_messages` 表：只保存最近的 `maxMessages` 条消息（记忆窗口，默认为 10）
+- 消息会随着对话进行滚动，超出窗口的消息会被自动删除
+
+```sql
+CREATE TABLE ai_assistant.users (
+    id BIGSERIAL PRIMARY KEY,                  -- 用户 ID（自增主键）
+    username VARCHAR(50) NOT NULL UNIQUE,      -- 用户名（唯一）
+    password VARCHAR(255) NOT NULL,            -- 密码（BCrypt 加密）
+    email VARCHAR(100) NOT NULL UNIQUE,        -- 邮箱（唯一）
+    phone VARCHAR(20),                         -- 手机号码（可选）
+    role VARCHAR(20) DEFAULT 'USER',           -- 用户角色（USER/ADMIN）
+    status SMALLINT DEFAULT 1,                 -- 账户状态（1-正常，0-禁用）
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  -- 创建时间
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP   -- 更新时间
+);
+```
+
+**字段说明：**
+- `id`: 用户唯一标识，自增主键
+- `username`: 用户登录名，必须唯一
+- `password`: 用户密码，使用 BCrypt 加密存储
+- `email`: 用户邮箱，必须唯一，用于找回密码等
+- `phone`: 用户手机号码，可选
+- `role`: 用户角色，默认为 'USER'，'ADMIN' 角色可以访问 RAG 接口
+- `status`: 账户状态，1 表示正常，0 表示禁用
+- `created_at`: 账户创建时间
+- `updated_at`: 账户最后更新时间
+
+**索引：**
+- `idx_users_username`: 用户名索引，加快登录查询
+- `idx_users_email`: 邮箱索引，加快邮箱查询
+- `idx_users_role`: 角色索引，加快权限查询
+
+### 数据库初始化
+
+#### 首次部署
+
+执行主初始化脚本创建数据库和表：
+
+```bash
+# 创建用户表
+psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/user_tables.sql
+
+# 创建会话消息表
+psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/chat_messages.sql
+```
+
+#### 创建管理员账户
+
+在数据库中直接创建管理员账户：
+
+```sql
+INSERT INTO ai_assistant.users (username, password, email, role, status, created_at, updated_at)
+VALUES ('admin', '$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsM8lE9lBOsl7iKTVKIUi', 'admin@example.com', 'ADMIN', 1, NOW(), NOW());
+```
+
+**注意：** 密码 `admin123` 的 BCrypt 加密值为 `$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsM8lE9lBOsl7iKTVKIUi`
+
+#### 修改用户角色
+
+将现有用户升级为管理员：
+
+```sql
+UPDATE ai_assistant.users SET role = 'ADMIN' WHERE username = 'your_username';
+```
 
 ## 技术栈
 

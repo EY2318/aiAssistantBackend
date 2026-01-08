@@ -2,6 +2,7 @@ package asia.lynne.aiassistantbackend.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -16,6 +17,7 @@ import java.util.Arrays;
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
@@ -25,9 +27,15 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                // 认证接口放行
                 .requestMatchers("/api/auth/**").permitAll()
+                // 静态资源放行
                 .requestMatchers("/js/**", "/css/**", "/images/**", "/favicon.ico").permitAll()
+                // 错误页面放行
                 .requestMatchers("/error").permitAll()
+                // RAG 文档管理接口需要 ADMIN 角色
+                .requestMatchers("/api/documents/**").hasRole("ADMIN")
+                // 其他所有请求需要认证
                 .anyRequest().authenticated()
             );
 

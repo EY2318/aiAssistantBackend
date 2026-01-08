@@ -30,3 +30,40 @@ jwt:
   secret: <your-secret-key-must-be-at-least-256-bits-long-for-hs256-algorithm-please-change-this-in-production>
   access-token-expiration: 3600000
   refresh-token-expiration: 604800000
+
+langchain4j:
+  community:
+    dashscope:
+      chat-model:
+        api-key: <API-KEY>
+        model-name: qwen-vl-max # 选择模型前往阿里云官网查看
+      embedding-model:
+        api-key: <API-KEY>
+        model-name: text-embedding-v4
+
+# RAG 文档切割配置
+rag:
+  document:
+    # 文档切割最大字符数
+    max-chunk-size: 1000
+    # 文档切割重叠字符数
+    chunk-overlap: 200
+    # 检索时最多返回的结果数
+    max-results: 5
+    # 检索最低相似度分数
+    min-score: 0.75
+
+# 会话记忆配置
+chat:
+  memory:
+    # 保留的最大消息数量
+    max-messages: 10
+
+# PgVector 向量数据库配置
+pgvector:
+  host: ey2318-VMware-Virtual-Platform
+  port: 35432
+  database: ey2318
+  user: ey2318
+  password: gaku2318
+  table: my_embeddings

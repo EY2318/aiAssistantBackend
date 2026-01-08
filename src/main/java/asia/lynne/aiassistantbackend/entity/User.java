@@ -11,6 +11,7 @@ public class User {
     private String password;
     private String email;
     private String phone;
+    private String role;
     private Integer status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

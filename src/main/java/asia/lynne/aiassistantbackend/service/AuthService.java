@@ -39,7 +39,7 @@ public class AuthService {
             throw new BusinessException(ErrorCode.PASSWORD_ERROR);
         }
 
-        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername());
+        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername(), user.getRole());
         String refreshToken = jwtUtil.generateRefreshToken(user.getId());
 
         saveRefreshToken(user.getId(), refreshToken);
@@ -53,7 +53,7 @@ public class AuthService {
 
     public TokenResponse register(RegisterRequest request) {
         User user = userService.register(request);
-        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername());
+        String accessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername(), user.getRole());
         String refreshToken = jwtUtil.generateRefreshToken(user.getId());
 
         saveRefreshToken(user.getId(), refreshToken);
@@ -77,7 +77,7 @@ public class AuthService {
         Long userId = jwtUtil.extractUserId(refreshToken);
         User user = userService.findByUsername(userService.findByUsername(String.valueOf(userId)).getUsername());
 
-        String newAccessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername());
+        String newAccessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername(), user.getRole());
         String newRefreshToken = jwtUtil.generateRefreshToken(user.getId());
 
         deleteRefreshToken(refreshToken);
