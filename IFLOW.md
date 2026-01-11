@@ -6,9 +6,11 @@
 
 **核心特性:**
 - 智能对话: 基于 LangChain4j 和通义千问模型,支持 SSE 流式响应
-- RAG 检索: 支持文档检索增强生成
+- RAG 检索: 支持文档检索增强生成,用户独立知识库和全局知识库
 - 用户认证: JWT 双 Token 机制,支持 Cookie 和 JSON 两种返回方式
 - 文档管理: 动态文档上传和摄取,支持单文件、批量上传和文本内容上传
+- 文档存储优化: 文件保存在磁盘,数据库只保存路径引用,提高性能
+- 向量数据删除: 删除文档时同步删除向量数据库中的嵌入数据
 - 权限控制: 基于角色的访问控制(RBAC),ADMIN 角色可访问文档管理接口
 - 会话记忆: 支持多用户会话记忆隔离,已实现持久化存储
 - 多会话支持: 支持同一用户创建多个独立会话
@@ -44,25 +46,32 @@ src/main/java/asia/lynne/aiassistantbackend/
 │       └── qwenChatModelFactory.java       # 通义千问模型工厂
 ├── config/                                 # 配置类
 │   ├── RedisConfig.java                    # Redis 配置
-│   └── SecurityConfig.java                 # Spring Security 配置
+│   ├── SecurityConfig.java                 # Spring Security 配置
+│   └── WebMvcConfig.java                   # Web MVC 配置
 ├── controller/                             # 控制器层
 │   ├── AuthController.java                 # 认证控制器
 │   ├── ChatController.java                 # 聊天对话控制器
-│   └── DocumentController.java             # 文档管理控制器(ADMIN 权限)
+│   └── DocumentController.java             # 文档管理控制器
 ├── dto/                                    # 数据传输对象
 │   ├── ApiResponse.java                    # 统一响应格式
+│   ├── ChatMessageRecord.java              # 聊天消息记录
 │   ├── LoginRequest.java                   # 登录请求
 │   ├── RegisterRequest.java                # 注册请求
+│   ├── SessionInfo.java                    # 会话信息
 │   └── TokenResponse.java                  # Token 响应
 ├── entity/                                 # 实体类
 │   ├── ChatMessageForStore.java            # 会话消息存储实体(记忆窗口)
+│   ├── DocumentRecord.java                 # 文档记录实体
 │   └── User.java                           # 用户实体
 ├── exception/                              # 异常处理
 │   ├── BusinessException.java              # 业务异常
 │   ├── ErrorCode.java                      # 错误码枚举
 │   └── GlobalExceptionHandler.java         # 全局异常处理器
+├── interceptor/                            # 拦截器
+│   └── SessionIdValidationInterceptor.java # 会话 ID 验证拦截器
 ├── mapper/                                 # MyBatis Mapper
 │   ├── ChatMessageMapper.java              # 会话消息 Mapper
+│   ├── DocumentRecordMapper.java           # 文档记录 Mapper
 │   └── UserMapper.java                     # 用户 Mapper
 ├── service/                                # 服务层
 │   ├── AuthService.java                    # 认证服务
@@ -71,20 +80,19 @@ src/main/java/asia/lynne/aiassistantbackend/
 │   └── UserService.java                    # 用户服务
 └── util/                                   # 工具类
     ├── CookieUtil.java                     # Cookie 工具
-    └── JwtUtil.java                        # JWT 工具
+    ├── JwtUtil.java                        # JWT 工具
+    └── SessionIdUtil.java                  # 会话 ID 工具
 
 src/main/resources/
 ├── application.yml                         # 主配置文件
-├── application-local.yml                   # 本地开发环境配置(需自行创建)
 ├── mapper/
-│   ├── ChatMessageHistoryMapper.xml        # 会话消息历史 XML 映射(已废弃)
 │   ├── ChatMessageMapper.xml               # 会话消息 XML 映射
+│   ├── DocumentRecordMapper.xml            # 文档记录 XML 映射
 │   └── UserMapper.xml                      # 用户 XML 映射
-├── sql/
-│   ├── chat_messages.sql                   # 会话消息表初始化脚本
-│   └── user_tables.sql                     # 用户表初始化脚本
-├── static/                                 # 静态资源
-└── templates/                              # 模板文件
+└── sql/
+    ├── chat_messages.sql                   # 会话消息表初始化脚本
+    ├── document_records.sql                # 文档记录表初始化脚本
+    └── user_tables.sql                     # 用户表初始化脚本
 ```
 
 ## 构建和运行
@@ -141,7 +149,7 @@ docker run -d \
 
 #### 主配置文件: application.yml
 
-主配置文件包含应用的基本配置,包括数据源、Redis、JWT、RAG、会话记忆和 PgVector 等配置。
+主配置文件包含应用的基本配置,包括数据源、Redis、JWT、RAG、会话记忆、PgVector 和文件存储等配置。
 
 ```yaml
 spring:
@@ -204,6 +212,13 @@ pgvector:
   user: ey2318                                 # 数据库用户名
   password: gaku2318                           # 数据库密码
   table: my_embeddings                         # 向量表名称
+
+# 文件存储配置
+file:
+  storage:
+    root-path: ./uploads                       # 文件存储根目录
+    user-dir: users                            # 用户私有文档存储目录
+    global-dir: global                         # 全局文档存储目录
 ```
 
 #### 环境配置文件: application-local.yml
@@ -246,6 +261,9 @@ psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/user_ta
 
 # 创建会话消息表(记忆窗口)
 psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/chat_messages.sql
+
+# 创建文档记录表
+psql -h localhost -p 35432 -U ey2318 -d ey2318 -f src/main/resources/sql/document_records.sql
 ```
 
 #### 创建管理员账户
@@ -337,8 +355,8 @@ mvn spring-boot:run
 ### 权限控制
 
 - **基于角色的访问控制(RBAC)**:
-  - `USER` 角色: 普通用户,可使用认证和 AI 对话功能
-  - `ADMIN` 角色: 管理员,可访问文档管理接口
+  - `USER` 角色: 普通用户,可使用认证和 AI 对话功能,可上传和管理自己的文档
+  - `ADMIN` 角色: 管理员,可访问文档管理接口,可上传全局文档
 - **权限注解**: 使用 `@PreAuthorize("hasRole('ADMIN')")` 进行方法级权限控制
 - **权限检查**: 在 `SecurityConfig` 中配置全局权限规则
 
@@ -349,6 +367,33 @@ mvn spring-boot:run
 - **向量存储**: PostgreSQL + pgvector
 - **检索配置**: 最多返回 5 个结果,最低相似度 0.75
 - **摄取器**: 配置为 Bean,可在 `DocumentIngestionService` 中复用
+- **用户隔离**: 通过元数据过滤实现用户独立知识库和全局知识库
+- **文档存储**: 文件保存在磁盘,数据库只保存路径引用
+
+### 文档摄取器配置
+
+文档摄取器包含以下转换器:
+
+1. **documentTransformer**:
+   - 为每个文档生成唯一的 document_id (UUID)
+   - 将 document_id 添加到文档元数据中
+
+2. **textSegmentTransformer**:
+   - 将 document_id 传递给所有文本段
+   - 在文本段前添加文件名,提高检索质量
+
+3. **documentSplitter**:
+   - 按段落切割文档
+   - 最大字符数: 1000
+   - 重叠字符数: 200
+
+### 向量数据库删除
+
+删除文档时,系统会自动删除向量数据库中对应的嵌入数据:
+
+- **删除方式**: 使用 document_id 作为过滤器
+- **删除范围**: 删除所有匹配的嵌入数据(一个文档可能被切割成多个文本段)
+- **数据一致性**: 确保向量数据库、磁盘文件、数据库记录同步删除
 
 ### 会话记忆
 
@@ -384,17 +429,37 @@ mvn spring-boot:run
   - 单会话模式: `POST /api/chat/stream` (使用 user_id 作为会话标识)
   - 多会话模式: `POST /api/chat/stream/{sessionId}` (支持同一用户多个独立会话)
 - **RAG 检索**: 支持文档检索增强生成
+  - 用户独立知识库: 每个用户只能检索自己的私有文档
+  - 全局知识库: 所有用户共享的全局文档
+  - 检索时自动合并用户文档和全局文档
 - **会话记忆**: 自动保存和加载用户对话历史,支持多用户会话隔离
 - **持久化存储**: 会话消息自动保存到 PostgreSQL 数据库
 - **记忆管理**: 支持清空会话和删除指定会话记忆
 
-### 3. 文档管理(ADMIN 权限)
+### 3. 文档管理
+
+#### 用户私有文档(所有认证用户)
 
 - 上传单个文本文件: `POST /api/documents/upload`
 - 批量上传文本文件: `POST /api/documents/upload/batch`
 - 上传文本内容: `POST /api/documents/upload/text`
+- 获取文档列表: `GET /api/documents/list`
+- 获取文档原文: `GET /api/documents/{id}`
+- 下载文档: `GET /api/documents/{id}/download`
+- 删除文档: `DELETE /api/documents/{id}`
+
+#### 全局文档(仅 ADMIN)
+
+- 上传全局文档: `POST /api/documents/upload/global`
+- 获取全局文档列表: `GET /api/documents/list/global`
+
+#### 文档处理
+
 - 文档自动切割和向量化
+- 文件保存在磁盘,数据库只保存路径引用
 - 支持检索增强生成(RAG)
+- 用户文档和全局文档自动隔离
+- 删除文档时同步删除向量数据库中的嵌入数据
 
 ### 4. 安全特性
 
@@ -404,6 +469,7 @@ mvn spring-boot:run
 - CORS 跨域支持
 - Cookie 安全配置(HttpOnly, Secure, SameSite)
 - 基于角色的访问控制(RBAC)
+- 用户文档权限隔离
 
 ## 数据库表说明
 
@@ -473,6 +539,77 @@ CREATE TABLE IF NOT EXISTS ai_assistant.chat_messages (
 - `idx_chat_messages_session_id`: 会话 ID 索引
 - `idx_chat_messages_user_session`: 用户和会话唯一索引(session_id 不为 NULL 时)
 - `idx_chat_messages_user_single`: 用户唯一索引(session_id 为 NULL 时)
+
+### document_records 表 - 文档记录表
+
+存储用户上传的文档信息,文件保存在磁盘上,数据库只保存路径引用。
+
+```sql
+CREATE TABLE IF NOT EXISTS ai_assistant.document_records (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL,                    -- 用户 ID
+    file_name VARCHAR(255) NOT NULL,           -- 文件名(原始文件名,不含 UUID)
+    file_path VARCHAR(500) NOT NULL,           -- 文件存储路径(磁盘上的完整路径,包含 UUID)
+    file_size BIGINT,                           -- 文件大小(字节)
+    file_type VARCHAR(50),                      -- 文件类型(application/pdf, text/plain, text/markdown 等)
+    is_global BOOLEAN DEFAULT FALSE,            -- 是否为全局文档
+    document_id VARCHAR(36) UNIQUE,             -- 文档唯一标识(UUID),用于向量数据库过滤和删除
+    status SMALLINT DEFAULT 1,                  -- 状态:1-正常,0-已删除(软删除)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    CONSTRAINT fk_document_records_user FOREIGN KEY (user_id) 
+        REFERENCES ai_assistant.users(id) ON DELETE CASCADE
+);
+```
+
+**字段说明:**
+- `id`: 文档记录 ID,自增主键
+- `user_id`: 用户 ID,标识文档所有者
+- `file_name`: 原始文件名(不含 UUID,用于元数据和下载)
+- `file_path`: 文件存储路径(磁盘上的完整路径,包含 UUID)
+- `file_size`: 文件大小(字节)
+- `file_type`: 文件类型(MIME 类型)
+- `is_global`: 是否为全局文档(true-全局文档,false-用户私有文档)
+- `status`: 状态(1-正常,0-已删除)
+- `document_id`: 文档唯一标识(UUID),用于:
+  - 向量数据库过滤和删除
+  - 磁盘文件命名
+  - 确保数据一致性
+- `created_at`: 记录创建时间
+- `updated_at`: 记录更新时间
+
+**索引:**
+- `idx_document_records_user_id`: 用户 ID 索引
+- `idx_document_records_is_global`: 全局文档标记索引
+- `idx_document_records_status`: 状态索引
+- `idx_document_records_user_status`: 用户和状态联合索引
+- `idx_document_records_document_id`: document_id 唯一索引
+
+**文件存储结构:**
+```
+./uploads/
+├── users/
+│   ├── 123/
+│   │   ├── 550e8400-e29b-41d4-a716-446655440000.txt
+│   │   └── 660e8400-e29b-41d4-a716-446655440000.pdf
+│   └── 456/
+│       └── 770e8400-e29b-41d4-a716-446655440000.md
+└── global/
+    ├── 880e8400-e29b-41d4-a716-446655440000.pdf
+    └── 990e8400-e29b-41d4-a716-446655440000.txt
+```
+
+**存储策略:**
+- 文件以原样保存在磁盘上
+- 数据库只保存文件路径引用,不保存文件内容
+- 文件名使用 `document_id`(UUID),避免冲突
+- 向量数据库中的元数据保存原始文件名(不含 UUID)
+
+**删除流程:**
+1. 使用 `document_id` 过滤删除向量数据库中的嵌入数据
+2. 根据 `file_path` 删除磁盘上的文件
+3. 将 `status` 设置为 0(软删除数据库记录)
 
 ## 常见问题
 
@@ -576,6 +713,64 @@ chat:
 - 较小的值会节省 token,但可能丢失早期对话上下文
 - 建议根据实际需求调整,通常 10-20 条消息较为合适
 
+### 9. 如何上传和管理文档?
+
+**上传用户私有文档**:
+```bash
+curl -X POST http://localhost:8080/api/documents/upload \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -F "file=@my_notes.txt"
+```
+
+**上传全局文档(仅管理员)**:
+```bash
+curl -X POST http://localhost:8080/api/documents/upload/global \
+  -H "Authorization: Bearer ADMIN_TOKEN" \
+  -F "file=@company_policy.txt"
+```
+
+**查看文档列表**:
+```bash
+curl -X GET http://localhost:8080/api/documents/list \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+**下载文档**:
+```bash
+curl -X GET http://localhost:8080/api/documents/1/download \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -O -J
+```
+
+**删除文档**:
+```bash
+curl -X DELETE http://localhost:8080/api/documents/1 \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+### 10. 用户文档和全局文档有什么区别?
+
+| 特性 | 用户私有文档 | 全局文档 |
+|------|-------------|---------|
+| 上传权限 | 所有认证用户 | 仅 ADMIN |
+| 可见范围 | 仅上传者 | 所有用户 |
+| 检索范围 | 仅上传者检索 | 所有用户检索 |
+| 删除权限 | 仅上传者 | 不可删除 |
+
+### 11. 删除文档时如何确保向量数据库同步删除?
+
+系统使用 `document_id` 作为唯一标识来确保向量数据库的同步删除:
+
+1. **摄取时**: 为每个文档生成唯一的 `document_id`(UUID),并将其添加到文档元数据中
+2. **删除时**: 使用 `document_id` 作为过滤器删除向量数据库中的所有匹配嵌入数据
+3. **数据一致性**: 确保向量数据库、磁盘文件、数据库记录同步删除
+
+**技术实现:**
+```java
+Filter filter = new IsEqualTo("document_id", document.getDocumentId());
+embeddingStore.removeAll(filter);
+```
+
 ## 相关文档
 
 - [API 文档](API.md) - 详细的 API 接口说明
@@ -596,6 +791,7 @@ chat:
    - 监控数据库连接池状态
    - 考虑为向量表添加适当的索引
    - 会话消息表使用 JSONB 类型,确保查询性能
+   - 文档记录表使用软删除,定期清理已删除数据
 
 3. **Redis 使用**:
    - Refresh Token 存储在 Redis 中
@@ -609,12 +805,16 @@ chat:
    - 支持 RAG 模式和普通对话模式
    - 会话记忆支持多用户隔离,已实现完整的持久化功能
    - 使用 SSE 实现流式响应,提升用户体验
+   - 用户独立知识库通过元数据过滤实现
+   - 全局知识库对所有用户可见
+   - 删除文档时自动删除向量数据库中的嵌入数据
 
 5. **权限管理**:
    - 文档管理接口需要 ADMIN 角色
    - 使用 `@PreAuthorize` 注解进行方法级权限控制
    - 在 `SecurityConfig` 中配置全局权限规则
    - 定期审计用户角色和权限
+   - 用户文档权限隔离,防止越权访问
 
 6. **错误处理**:
    - 所有异常统一返回 `ApiResponse` 格式
@@ -628,3 +828,25 @@ chat:
    - 会话消息自动持久化到数据库
    - 提供清空和删除会话记忆的接口
    - 超出记忆窗口的消息会被自动删除
+
+8. **文档管理**:
+   - 文件保存在磁盘,数据库只保存路径引用
+   - 支持用户私有文档和全局文档两种类型
+   - 文档删除使用软删除,数据可恢复
+   - 文档摄取失败不会保存记录,确保数据一致性
+   - 用户只能查看和删除自己的文档
+   - 全局文档对所有用户可见,但不可删除
+   - 删除文档时同步删除向量数据库中的嵌入数据
+
+9. **文件存储**:
+   - 文件存储根目录: `./uploads`
+   - 用户私有文档: `./uploads/users/{userId}/`
+   - 全局文档: `./uploads/global/`
+   - 文件名使用 `document_id`(UUID),避免冲突
+   - 向量数据库中的元数据保存原始文件名(不含 UUID)
+
+10. **编码规范**:
+    - 避免使用 Windows 记事本编辑 Java 文件
+    - 使用 UTF-8 without BOM 编码保存文件
+    - 配置 IDE 默认使用 UTF-8 without BOM
+    - 如遇到 "非法字符: '\ufeff'" 错误,使用 IDE 重新保存文件为 UTF-8 without BOM

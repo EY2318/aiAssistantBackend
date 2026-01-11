@@ -1,7 +1,10 @@
 package asia.lynne.aiassistantbackend.aiService;
 
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.rag.DefaultRetrievalAugmentor;
+import dev.langchain4j.rag.RetrievalAugmentor;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.service.AiServices;
 import jakarta.annotation.Resource;
@@ -14,7 +17,7 @@ import org.springframework.context.annotation.Configuration;
 /**
  * AI 助手服务工厂
  * 配置 AI 服务、会话记忆和内容检索器
- * 支持流式对话和会话记忆持久化
+ * 支持流式对话、会话记忆持久化和用户独立的知识库检索
  *
  * @author LingLed
  * @version 1.0

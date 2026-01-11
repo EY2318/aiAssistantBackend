@@ -29,6 +29,6 @@ public interface AiCodeHelperService extends ChatMemoryAccess {
      * @param message  用户消息
      * @return TokenStream 流式响应对象
      */
-    @SystemMessage(fromResource = "/prompt.txt")
-    TokenStream chat(@MemoryId int memoryId, @UserMessage String message);
+//    @SystemMessage(fromResource = "/prompt.txt")
+    TokenStream chat(@MemoryId String memoryId, @UserMessage String message);
 }

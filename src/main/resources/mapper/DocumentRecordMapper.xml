@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="asia.lynne.aiassistantbackend.mapper.DocumentRecordMapper">
+    
+    <resultMap id="DocumentRecordResultMap" type="asia.lynne.aiassistantbackend.entity.DocumentRecord">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="file_name" property="fileName"/>
+        <result column="file_path" property="filePath"/>
+        <result column="file_size" property="fileSize"/>
+        <result column="file_type" property="fileType"/>
+        <result column="is_global" property="isGlobal"/>
+        <result column="document_id" property="documentId"/>
+        <result column="status" property="status"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+    
+    <insert id="insert" parameterType="asia.lynne.aiassistantbackend.entity.DocumentRecord" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO ai_assistant.document_records (
+            user_id, file_name, file_path, file_size, file_type, is_global, document_id, status, created_at, updated_at
+        ) VALUES (
+            #{userId}, #{fileName}, #{filePath}, #{fileSize}, #{fileType}, #{isGlobal}, #{documentId}, #{status}, 
+            #{createdAt}, #{updatedAt}
+        )
+    </insert>
+    
+    <select id="findByUserId" resultMap="DocumentRecordResultMap">
+        SELECT id, user_id, file_name, file_path, file_size, file_type, is_global, document_id, status, created_at, updated_at
+        FROM ai_assistant.document_records
+        WHERE user_id = #{userId}
+        ORDER BY created_at DESC
+    </select>
+    
+    <select id="findByUserIdAndStatus" resultMap="DocumentRecordResultMap">
+        SELECT id, user_id, file_name, file_path, file_size, file_type, is_global, document_id, status, created_at, updated_at
+        FROM ai_assistant.document_records
+        WHERE user_id = #{userId} AND status = #{status}
+        ORDER BY created_at DESC
+    </select>
+    
+    <select id="findGlobalDocuments" resultMap="DocumentRecordResultMap">
+        SELECT id, user_id, file_name, file_path, file_size, file_type, is_global, document_id, status, created_at, updated_at
+        FROM ai_assistant.document_records
+        WHERE is_global = true AND status = 1
+        ORDER BY created_at DESC
+    </select>
+    
+    <select id="findById" resultMap="DocumentRecordResultMap">
+        SELECT id, user_id, file_name, file_path, file_size, file_type, is_global, document_id, status, created_at, updated_at
+        FROM ai_assistant.document_records
+        WHERE id = #{id}
+    </select>
+    
+    <update id="deleteById">
+        UPDATE ai_assistant.document_records
+        SET status = 0, updated_at = CURRENT_TIMESTAMP
+        WHERE id = #{id}
+    </update>
+    
+    <update id="deleteByUserId">
+        UPDATE ai_assistant.document_records
+        SET status = 0, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = #{userId}
+    </update>
+    
+    <select id="countByUserId" resultType="int">
+        SELECT COUNT(*)
+        FROM ai_assistant.document_records
+        WHERE user_id = #{userId} AND status = 1
+    </select>
+    
+</mapper>

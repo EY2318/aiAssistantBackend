@@ -3,6 +3,7 @@ package asia.lynne.aiassistantbackend.mapper;
 import asia.lynne.aiassistantbackend.entity.ChatMessageForStore;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import java.util.List;
 
 /**
  * 会话消息 Mapper
@@ -23,6 +24,14 @@ public interface ChatMessageMapper {
      * @return 会话消息实体
      */
     ChatMessageForStore findByUserIdAndSessionId(@Param("userId") Long userId, @Param("sessionId") String sessionId);
+
+    /**
+     * 获取用户的所有会话
+     *
+     * @param userId 用户 ID
+     * @return 会话列表
+     */
+    List<ChatMessageForStore> findAllByUserId(@Param("userId") Long userId);
 
     /**
      * 保存或更新会话消息

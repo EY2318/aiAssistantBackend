@@ -2,8 +2,10 @@ package asia.lynne.aiassistantbackend;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class AiAssistantBackendApplication {
 
     public static void main(String[] args) {

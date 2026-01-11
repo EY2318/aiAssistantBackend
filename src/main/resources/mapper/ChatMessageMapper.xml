@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" 
     "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="asia.lynne.aiassistantbackend.mapper.ChatMessageMapper">
@@ -21,6 +21,15 @@
         FROM ai_assistant.chat_messages
         WHERE user_id = #{userId}
         AND (session_id = #{sessionId} OR (session_id IS NULL AND #{sessionId} IS NULL))
+    </select>
+
+    <!-- 获取用户的所有会话 -->
+    <select id="findAllByUserId" resultMap="ChatMessageResultMap">
+        SELECT 
+            id, user_id, session_id, messages_json, message_count, created_at, updated_at
+        FROM ai_assistant.chat_messages
+        WHERE user_id = #{userId}
+        ORDER BY updated_at DESC
     </select>
 
     <!-- 保存或更新会话消息 -->

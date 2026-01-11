@@ -1,11 +1,13 @@
 package asia.lynne.aiassistantbackend.aiService;
 
+import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.DocumentSplitter;
 import dev.langchain4j.data.document.splitter.DocumentByParagraphSplitter;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
+import dev.langchain4j.rag.query.Query;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.EmbeddingStoreIngestor;
 import jakarta.annotation.Resource;
@@ -14,6 +16,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+
+import dev.langchain4j.store.embedding.filter.comparison.IsEqualTo;
+import dev.langchain4j.store.embedding.filter.logical.And;
+import dev.langchain4j.store.embedding.filter.logical.Or;
 
 
 /**
@@ -57,36 +66,84 @@ public class RagConfig {
 
         return EmbeddingStoreIngestor.builder()
                 .documentSplitter(splitter)
-                // 为每个切割后的文档片段添加文件名作为元信息
-                .textSegmentTransformer(textSegment -> TextSegment.from(
-                        textSegment.metadata().getString("file_name") + "\n" + textSegment.text(),
-                        textSegment.metadata()
-                ))
+                // 文档转换器：确保 document_id 存在于文档元数据中
+                .documentTransformer(document -> {
+                    // 确保 document_id 存在于文档元数据中
+                    String documentId = document.metadata().getString("document_id");
+                    if (documentId != null && !documentId.isEmpty()) {
+                        document.metadata().put("document_id", documentId);
+                    }
+                    return document;
+                })
+                // 文本段转换器：确保 document_id 传递到所有文本段
+                .textSegmentTransformer(textSegment -> {
+                    String documentId = textSegment.metadata().getString("document_id");
+                    String fileName = textSegment.metadata().getString("file_name");
+                    
+                    // 创建新的元数据，包含 document_id 和其他元数据
+                    var metadata = textSegment.metadata().copy();
+                    if (documentId != null && !documentId.isEmpty()) {
+                        metadata.put("document_id", documentId);
+                    }
+                    
+                    // 在文本前添加文件名，提高检索质量
+                    String text = fileName != null && !fileName.isEmpty()
+                            ? fileName + "\n" + textSegment.text()
+                            : textSegment.text();
+                    
+                    return TextSegment.from(text, metadata);
+                })
                 .embeddingModel(embeddingModel)
                 .embeddingStore(embeddingStoreForPgVector)
                 .build();
     }
 
     /**
-     * 为 AIServices 提供内容检索器
-     * 通过模型将输入内容转换成向量，然后在向量数据库中检索相关文档
+     * 用户感知的内容检索器
+     * 使用 dynamicFilter 实现动态用户过滤
+     * 检索当前用户的私有文档和全局文档
      *
      * @return 内容检索器
      */
     @Bean
     public ContentRetriever contentRetriever() {
-        // 自定义内容检索器
-        EmbeddingStoreContentRetriever contentRetriever = EmbeddingStoreContentRetriever.builder()
+        return EmbeddingStoreContentRetriever.builder()
                 .embeddingModel(embeddingModel)
                 .embeddingStore(embeddingStoreForPgVector)
-                // 最多返回结果数
                 .maxResults(ragDocumentProperties.getMaxResults())
-                // 匹配置信度：最低分数
                 .minScore(ragDocumentProperties.getMinScore())
+                // 动态过滤器：检索当前用户的文档或全局文档
+                .dynamicFilter(query -> {
+                    String userId = getCurrentUserId();
+                    // 使用 OR 过滤器：匹配用户 ID 或全局文档标记
+                    return new Or(
+                        new IsEqualTo("user_id", userId),
+                        new IsEqualTo("is_global", true)
+                    );
+                })
                 .build();
+    }
 
-        return contentRetriever;
-        // 前往测试单元查看如何获取检索到的 RAG 切片
+    /**
+     * 从 Spring Security 上下文获取当前用户 ID
+     *
+     * @return 用户 ID（字符串形式）
+     */
+    private String getCurrentUserId() {
+        try {
+            SecurityContext context =
+                SecurityContextHolder.getContext();
+            if (context != null && context.getAuthentication() != null) {
+                Object principal = context.getAuthentication().getPrincipal();
+                if (principal instanceof UserDetails) {
+                    return ((UserDetails) principal).getUsername();
+                }
+                return String.valueOf(principal);
+            }
+            return "unknown";
+        } catch (Exception e) {
+            return "unknown";
+        }
     }
 
     /**

@@ -67,3 +67,13 @@ pgvector:
   user: ey2318
   password: gaku2318
   table: my_embeddings
+
+# 文件存储配置
+file:
+  storage:
+    # 文件存储根目录
+    root-path: ./uploads
+    # 用户私有文档存储目录
+    user-dir: users
+    # 全局文档存储目录
+    global-dir: global
