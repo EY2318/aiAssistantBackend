@@ -1,11 +1,9 @@
 package asia.lynne.aiassistantbackend.aiService;
 
-import asia.lynne.aiassistantbackend.aiService.AiCodeHelperServiceFactory.ChatMemoryProperties;
 import asia.lynne.aiassistantbackend.entity.ChatMessageForStore;
 import asia.lynne.aiassistantbackend.mapper.ChatMessageMapper;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.store.memory.chat.ChatMemoryStore;
-import jakarta.annotation.Resource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -32,9 +30,6 @@ import java.util.List;
 public class PersistentChatMemoryStore implements ChatMemoryStore {
 
     private final ChatMessageMapper chatMessageMapper;
-
-    @Resource
-    private ChatMemoryProperties chatMemoryProperties;
 
     @Override
     public List<ChatMessage> getMessages(Object memoryId) {

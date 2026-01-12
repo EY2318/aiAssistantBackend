@@ -25,11 +25,28 @@
 
     <!-- 获取用户的所有会话 -->
     <select id="findAllByUserId" resultMap="ChatMessageResultMap">
-        SELECT 
+        SELECT
             id, user_id, session_id, messages_json, message_count, created_at, updated_at
         FROM ai_assistant.chat_messages
         WHERE user_id = #{userId}
         ORDER BY updated_at DESC
+    </select>
+
+    <!-- 分页获取用户的会话列表 -->
+    <select id="findAllByUserIdWithPagination" resultMap="ChatMessageResultMap">
+        SELECT
+            id, user_id, session_id, messages_json, message_count, created_at, updated_at
+        FROM ai_assistant.chat_messages
+        WHERE user_id = #{userId}
+        ORDER BY updated_at DESC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <!-- 统计用户的会话总数 -->
+    <select id="countByUserId" resultType="java.lang.Long">
+        SELECT COUNT(*)
+        FROM ai_assistant.chat_messages
+        WHERE user_id = #{userId}
     </select>
 
     <!-- 保存或更新会话消息 -->

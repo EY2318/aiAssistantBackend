@@ -34,6 +34,27 @@ public interface ChatMessageMapper {
     List<ChatMessageForStore> findAllByUserId(@Param("userId") Long userId);
 
     /**
+     * 分页获取用户的会话列表
+     *
+     * @param userId   用户 ID
+     * @param offset   偏移量
+     * @param pageSize 每页大小
+     * @return 会话列表
+     */
+    List<ChatMessageForStore> findAllByUserIdWithPagination(
+            @Param("userId") Long userId,
+            @Param("offset") Integer offset,
+            @Param("pageSize") Integer pageSize);
+
+    /**
+     * 统计用户的会话总数
+     *
+     * @param userId 用户 ID
+     * @return 会话总数
+     */
+    Long countByUserId(@Param("userId") Long userId);
+
+    /**
      * 保存或更新会话消息
      * 使用 PostgreSQL 的 ON CONFLICT 语法实现 upsert
      *

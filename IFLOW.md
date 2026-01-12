@@ -5,15 +5,18 @@
 这是一个基于 Spring Boot 3.5.9 的 AI 助手后端服务,提供智能对话、用户认证和 RAG(检索增强生成)功能。项目集成了 LangChain4j 框架用于 AI 能力,使用 PostgreSQL + pgvector 作为向量数据库,Redis 用于会话和 Token 管理。
 
 **核心特性:**
-- 智能对话: 基于 LangChain4j 和通义千问模型,支持 SSE 流式响应
-- RAG 检索: 支持文档检索增强生成,用户独立知识库和全局知识库
-- 用户认证: JWT 双 Token 机制,支持 Cookie 和 JSON 两种返回方式
-- 文档管理: 动态文档上传和摄取,支持单文件、批量上传和文本内容上传
-- 文档存储优化: 文件保存在磁盘,数据库只保存路径引用,提高性能
-- 向量数据删除: 删除文档时同步删除向量数据库中的嵌入数据
-- 权限控制: 基于角色的访问控制(RBAC),ADMIN 角色可访问文档管理接口
-- 会话记忆: 支持多用户会话记忆隔离,已实现持久化存储
-- 多会话支持: 支持同一用户创建多个独立会话
+- **智能对话**: 基于 LangChain4j 和通义千问模型,支持 SSE 流式响应
+- **动态模型支持**: 支持配置多个 AI 模型,用户可选择不同模型进行对话
+- **网络搜索**: 支持启用/禁用网络搜索功能
+- **RAG 检索**: 支持文档检索增强生成,用户独立知识库和全局知识库
+- **会话管理**: 支持多会话管理,包括会话创建、列表查询、历史记录查看
+- **用户认证**: JWT 双 Token 机制,支持 Cookie 和 JSON 两种返回方式
+- **文档管理**: 动态文档上传和摄取,支持单文件、批量上传和文本内容上传
+- **文档存储优化**: 文件保存在磁盘,数据库只保存路径引用,提高性能
+- **向量数据删除**: 删除文档时同步删除向量数据库中的嵌入数据
+- **权限控制**: 基于角色的访问控制(RBAC),ADMIN 角色可访问文档管理接口
+- **会话记忆**: 支持多用户会话记忆隔离,已实现持久化存储
+- **流式控制**: 支持取消正在进行的流式对话
 
 ## 技术栈
 
@@ -43,8 +46,9 @@ src/main/java/asia/lynne/aiassistantbackend/
 │   ├── PersistentChatMemoryStore.java      # 持久化会话记忆存储实现
 │   ├── RagConfig.java                      # RAG 配置(内容检索器和文档摄取器)
 │   └── factory/
-│       └── qwenChatModelFactory.java       # 通义千问模型工厂
+│       └── DynamicModelFactory.java        # 动态模型工厂(支持多模型配置)
 ├── config/                                 # 配置类
+│   ├── ModelConfigProperties.java          # 模型配置属性(从配置文件读取)
 │   ├── RedisConfig.java                    # Redis 配置
 │   ├── SecurityConfig.java                 # Spring Security 配置
 │   └── WebMvcConfig.java                   # Web MVC 配置
@@ -56,6 +60,7 @@ src/main/java/asia/lynne/aiassistantbackend/
 │   ├── ApiResponse.java                    # 统一响应格式
 │   ├── ChatMessageRecord.java              # 聊天消息记录
 │   ├── LoginRequest.java                   # 登录请求
+│   ├── ModelInfo.java                      # 模型信息
 │   ├── RegisterRequest.java                # 注册请求
 │   ├── SessionInfo.java                    # 会话信息
 │   └── TokenResponse.java                  # Token 响应
@@ -149,7 +154,7 @@ docker run -d \
 
 #### 主配置文件: application.yml
 
-主配置文件包含应用的基本配置,包括数据源、Redis、JWT、RAG、会话记忆、PgVector 和文件存储等配置。
+主配置文件包含应用的基本配置,包括数据源、Redis、JWT、RAG、会话记忆、PgVector、文件存储和 AI 模型等配置。
 
 ```yaml
 spring:
@@ -181,15 +186,45 @@ jwt:
   access-token-expiration: 3600000             # Access Token 有效期(1小时,毫秒)
   refresh-token-expiration: 604800000          # Refresh Token 有效期(7天,毫秒)
 
+# LangChain4j 配置
 langchain4j:
   community:
     dashscope:
-      chat-model:
-        api-key: <API-KEY>                     # 通义千问 API Key
-        model-name: qwen-vl-max                # 聊天模型名称
       embedding-model:
         api-key: <API-KEY>                     # 通义千问 API Key
         model-name: text-embedding-v4          # 嵌入模型名称
+
+# AI 模型配置
+ai:
+  models:
+    # 模型配置列表，每个模型会自动创建 enableSearch=true 和 enableSearch=false 两个实例
+    - name: qwen-max          # 模型名称（用于选择模型）
+      api-key: <API-KEY>      # 通义千问 API Key（必填）
+      modelName: qwen-max    # 模型名称（必填），如：qwen-max、qwen-plus、qwen-turbo
+      temperature: 0.7        # 温度参数，控制输出的随机性（可选，默认 0.7）
+      maxTokens: 4096         # 最大输出 token 数（可选，默认 4096）
+      topP: null              # Top P 采样参数（可选）
+      topK: null              # Top K 采样参数（可选）
+      stops: []               # 停止词列表（可选）
+      enabled: true           # 是否启用该模型（可选，默认 true）
+      description: "通义千问最强模型"  # 模型描述（可选）
+
+    # 可以添加更多模型配置
+    # - name: qwen-plus
+    #   api-key: <API-KEY>
+    #   modelName: qwen-plus
+    #   temperature: 0.7
+    #   maxTokens: 4096
+    #   enabled: true
+    #   description: "通义千问增强模型"
+
+    # - name: qwen-turbo
+    #   api-key: <API-KEY>
+    #   modelName: qwen-turbo
+    #   temperature: 0.7
+    #   maxTokens: 4096
+    #   enabled: true
+    #   description: "通义千问快速模型"
 
 # RAG 文档切割配置
 rag:
@@ -243,10 +278,16 @@ jwt:
 langchain4j:
   community:
     dashscope:
-      chat-model:
-        api-key: your-dashscope-api-key
       embedding-model:
         api-key: your-dashscope-api-key
+
+ai:
+  models:
+    - name: qwen-max
+      api-key: your-dashscope-api-key
+      modelName: qwen-max
+      enabled: true
+      description: "通义千问最强模型"
 ```
 
 ### 初始化数据库
@@ -370,6 +411,42 @@ mvn spring-boot:run
 - **用户隔离**: 通过元数据过滤实现用户独立知识库和全局知识库
 - **文档存储**: 文件保存在磁盘,数据库只保存路径引用
 
+### 动态模型配置
+
+系统支持配置多个 AI 模型,通过 `ai.models` 配置节定义:
+
+- **配置方式**: 在 `application.yml` 中配置多个模型
+- **实例创建**: 每个模型配置会自动创建 `enableSearch=true` 和 `enableSearch=false` 两个实例
+- **模型工厂**: `DynamicModelFactory` 负责创建和管理所有模型实例
+- **模型选择**: 用户可以在对话时选择不同的模型和是否启用搜索
+- **配置验证**: 系统会自动验证配置的有效性,过滤无效配置
+
+**配置参数说明:**
+- `name`: 模型名称(用于选择模型)
+- `apiKey`: 通义千问 API Key(必填)
+- `modelName`: 模型名称(必填),如: qwen-max、qwen-plus、qwen-turbo
+- `temperature`: 温度参数,控制输出的随机性(可选,默认 0.7)
+- `maxTokens`: 最大输出 token 数(可选,默认 4096)
+- `topP`: Top P 采样参数(可选)
+- `topK`: Top K 采样参数(可选)
+- `stops`: 停止词列表(可选)
+- `enabled`: 是否启用该模型(可选,默认 true)
+- `description`: 模型描述(可选)
+
+### 会话管理
+
+系统提供完整的会话管理功能:
+
+- **会话创建**: 通过 `POST /api/chat/session-id` 生成新的会话 ID
+- **会话列表**: 通过 `GET /api/chat/sessions` 获取用户的所有历史会话
+- **会话历史**: 通过 `GET /api/chat/sessions/{sessionId}` 获取指定会话的聊天记录
+- **会话删除**: 通过 `DELETE /api/chat/memory/{sessionId}` 删除指定会话的记忆
+- **会话隔离**: 通过 `memoryId` 实现多用户多会话隔离
+
+**MemoryId 格式:**
+- 基础模式: 直接使用 `user_id` (如: 123)
+- 扩展模式: 使用 `user_id:session_id` (如: 123:session-001)
+
 ### 文档摄取器配置
 
 文档摄取器包含以下转换器:
@@ -428,6 +505,8 @@ mvn spring-boot:run
 - **流式对话**: 基于 LangChain4j 和通义千问,使用 SSE 实现实时流式响应
   - 单会话模式: `POST /api/chat/stream` (使用 user_id 作为会话标识)
   - 多会话模式: `POST /api/chat/stream/{sessionId}` (支持同一用户多个独立会话)
+  - 模型选择: 通过 `model` 参数选择不同的 AI 模型
+  - 搜索控制: 通过 `enableSearch` 参数启用/禁用网络搜索
 - **RAG 检索**: 支持文档检索增强生成
   - 用户独立知识库: 每个用户只能检索自己的私有文档
   - 全局知识库: 所有用户共享的全局文档
@@ -435,8 +514,27 @@ mvn spring-boot:run
 - **会话记忆**: 自动保存和加载用户对话历史,支持多用户会话隔离
 - **持久化存储**: 会话消息自动保存到 PostgreSQL 数据库
 - **记忆管理**: 支持清空会话和删除指定会话记忆
+- **流式控制**: 支持取消正在进行的流式对话
 
-### 3. 文档管理
+### 3. 会话管理
+
+- **生成会话 ID**: `POST /api/chat/session-id`
+- **获取会话列表**: `GET /api/chat/sessions`
+- **获取会话历史**: `GET /api/chat/sessions/{sessionId}`
+- **取消流式输出**: `POST /api/chat/cancel/{streamId}`
+
+### 4. 模型管理
+
+- **获取可用模型**: `GET /api/chat/models`
+- 返回所有已配置的模型信息,包括:
+  - 模型名称
+  - 模型显示名称
+  - 模型描述
+  - 温度参数
+  - 最大 token 数
+  - 是否支持网络搜索
+
+### 5. 文档管理
 
 #### 用户私有文档(所有认证用户)
 
@@ -461,7 +559,7 @@ mvn spring-boot:run
 - 用户文档和全局文档自动隔离
 - 删除文档时同步删除向量数据库中的嵌入数据
 
-### 4. 安全特性
+### 6. 安全特性
 
 - JWT Token 认证
 - BCrypt 密码加密
@@ -615,7 +713,21 @@ CREATE TABLE IF NOT EXISTS ai_assistant.document_records (
 
 ### 1. 如何添加新的 AI 模型?
 
-在 `application.yml` 中配置模型参数,然后在 `AiCodeHelperServiceFactory` 中创建对应的工厂方法。
+在 `application.yml` 的 `ai.models` 配置节中添加新的模型配置:
+
+```yaml
+ai:
+  models:
+    - name: qwen-plus
+      api-key: your-dashscope-api-key
+      modelName: qwen-plus
+      temperature: 0.7
+      maxTokens: 4096
+      enabled: true
+      description: "通义千问增强模型"
+```
+
+系统会自动创建该模型的实例,包括 `enableSearch=true` 和 `enableSearch=false` 两个版本。
 
 ### 2. 如何修改 RAG 配置?
 
@@ -670,6 +782,14 @@ curl -N -X POST http://localhost:8080/api/chat/stream/session-001 \
   -d '{"message": "介绍一下 Spring Boot"}'
 ```
 
+**选择模型和启用搜索**:
+```bash
+curl -N -X POST "http://localhost:8080/api/chat/stream?model=qwen-plus&enableSearch=true" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "介绍一下 Spring Boot"}'
+```
+
 响应使用 SSE (Server-Sent Events) 格式,包含三种事件类型:
 - `message`: 流式内容
 - `done`: 完成信号
@@ -697,7 +817,34 @@ curl -X DELETE http://localhost:8080/api/chat/memory \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-### 8. 如何调整会话记忆窗口大小?
+### 8. 如何创建和管理会话?
+
+**生成新的会话 ID**:
+```bash
+curl -X POST http://localhost:8080/api/chat/session-id \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+**获取会话列表**:
+```bash
+curl -X GET http://localhost:8080/api/chat/sessions \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+**获取指定会话的历史记录**:
+```bash
+curl -X GET http://localhost:8080/api/chat/sessions/session-001 \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+### 9. 如何获取可用的模型列表?
+
+```bash
+curl -X GET http://localhost:8080/api/chat/models \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+### 10. 如何调整会话记忆窗口大小?
 
 在 `application.yml` 中修改 `chat.memory.max-messages` 配置:
 
@@ -713,7 +860,7 @@ chat:
 - 较小的值会节省 token,但可能丢失早期对话上下文
 - 建议根据实际需求调整,通常 10-20 条消息较为合适
 
-### 9. 如何上传和管理文档?
+### 11. 如何上传和管理文档?
 
 **上传用户私有文档**:
 ```bash
@@ -748,7 +895,7 @@ curl -X DELETE http://localhost:8080/api/documents/1 \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
-### 10. 用户文档和全局文档有什么区别?
+### 12. 用户文档和全局文档有什么区别?
 
 | 特性 | 用户私有文档 | 全局文档 |
 |------|-------------|---------|
@@ -757,7 +904,7 @@ curl -X DELETE http://localhost:8080/api/documents/1 \
 | 检索范围 | 仅上传者检索 | 所有用户检索 |
 | 删除权限 | 仅上传者 | 不可删除 |
 
-### 11. 删除文档时如何确保向量数据库同步删除?
+### 13. 删除文档时如何确保向量数据库同步删除?
 
 系统使用 `document_id` 作为唯一标识来确保向量数据库的同步删除:
 
@@ -770,6 +917,20 @@ curl -X DELETE http://localhost:8080/api/documents/1 \
 Filter filter = new IsEqualTo("document_id", document.getDocumentId());
 embeddingStore.removeAll(filter);
 ```
+
+### 14. 如何取消正在进行的流式对话?
+
+系统支持取消正在进行的流式对话:
+
+```bash
+curl -X POST http://localhost:8080/api/chat/cancel/{streamId} \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+**注意事项:**
+- `streamId` 由系统在流式对话开始时生成
+- 用户只能取消属于自己会话的流式输出
+- 取消后,流式输出会立即停止
 
 ## 相关文档
 
@@ -808,6 +969,8 @@ embeddingStore.removeAll(filter);
    - 用户独立知识库通过元数据过滤实现
    - 全局知识库对所有用户可见
    - 删除文档时自动删除向量数据库中的嵌入数据
+   - 支持多模型配置和选择
+   - 支持启用/禁用网络搜索
 
 5. **权限管理**:
    - 文档管理接口需要 ADMIN 角色
@@ -850,3 +1013,17 @@ embeddingStore.removeAll(filter);
     - 使用 UTF-8 without BOM 编码保存文件
     - 配置 IDE 默认使用 UTF-8 without BOM
     - 如遇到 "非法字符: '\ufeff'" 错误,使用 IDE 重新保存文件为 UTF-8 without BOM
+
+11. **模型配置**:
+    - 模型配置通过 `ai.models` 配置节管理
+    - 每个模型会自动创建 `enableSearch=true` 和 `enableSearch=false` 两个实例
+    - 系统会自动验证配置的有效性,过滤无效配置
+    - 支持动态添加和启用/禁用模型
+    - 模型选择通过请求参数实现,无需修改代码
+
+12. **会话管理**:
+    - 支持同一用户创建多个独立会话
+    - 每个会话有独立的记忆窗口
+    - 会话列表显示会话标题、消息数量、更新时间等信息
+    - 会话标题从第一条用户消息中提取
+    - 支持删除单个会话或清空所有会话

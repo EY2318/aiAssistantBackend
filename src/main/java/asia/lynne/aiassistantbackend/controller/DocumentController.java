@@ -96,7 +96,7 @@ public class DocumentController {
 
     /**
      * 批量上传文件（用户私有文档）
-     * 支持 TXT、PDF、Word、Excel、Markdown 等格式
+     * 支持 TXT、Markdown、PDF 格式
      * 所有认证用户都可以上传自己的私有文档
      *
      * @param files 上传的文件列表
@@ -108,6 +108,36 @@ public class DocumentController {
 
         if (files.size() > 10) {
             return ApiResponse.error(400, "一次最多上传 10 个文件");
+        }
+
+        // 验证每个文件的类型和大小
+        for (MultipartFile file : files) {
+            // 验证文件大小（限制为 10MB）
+            if (file.getSize() > 10 * 1024 * 1024) {
+                return ApiResponse.error(400, "文件 " + file.getOriginalFilename() + " 大小超过 10MB");
+            }
+
+            // 验证文件类型（只支持 TXT、Markdown、PDF）
+            String contentType = file.getContentType();
+            String fileName = file.getOriginalFilename().toLowerCase();
+            boolean isSupportedType = false;
+
+            if (contentType != null) {
+                isSupportedType = contentType.equals("text/plain") ||
+                               contentType.equals("text/markdown") ||
+                               contentType.equals("application/pdf");
+            }
+
+            // 根据文件扩展名再次验证
+            if (!isSupportedType) {
+                isSupportedType = fileName.endsWith(".txt") ||
+                               fileName.endsWith(".md") ||
+                               fileName.endsWith(".pdf");
+            }
+
+            if (!isSupportedType) {
+                return ApiResponse.error(400, "不支持的文件类型，仅支持 TXT、Markdown 和 PDF 格式");
+            }
         }
 
         int successCount = documentIngestionService.ingestDocuments(files);

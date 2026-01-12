@@ -359,6 +359,9 @@ UPDATE ai_assistant.users SET role = 'ADMIN' WHERE username = 'your_username';
 - Maven
 
 ## 未来计划
+- 深度思考
+- 解析文件聊天
+- 重命名RAG文档/历史会话标题
 - 实现上下文整理 而非简单10条记忆
 - 实现完整历史记录
 - 实现用户自定义RAG

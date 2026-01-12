@@ -1,5 +1,6 @@
 package asia.lynne.aiassistantbackend.config;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -18,7 +19,10 @@ import java.util.Arrays;
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
+@RequiredArgsConstructor
 public class SecurityConfig {
+
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -29,6 +33,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // 认证接口放行
                 .requestMatchers("/api/auth/**").permitAll()
+                // 聊天接口放行（通过 @PreAuthorize 控制权限）
+                .requestMatchers("/api/chat/**").permitAll()
                 // 静态资源放行
                 .requestMatchers("/js/**", "/css/**", "/images/**", "/favicon.ico").permitAll()
                 // 错误页面放行
@@ -37,7 +43,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/documents/**").hasRole("ADMIN")
                 // 其他所有请求需要认证
                 .anyRequest().authenticated()
-            );
+            )
+            // 添加 JWT 认证过滤器
+            .addFilterBefore(jwtAuthenticationFilter, org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }

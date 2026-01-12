@@ -1,9 +1,13 @@
 package asia.lynne.aiassistantbackend.controller;
 
 import asia.lynne.aiassistantbackend.aiService.AiCodeHelperService;
+import asia.lynne.aiassistantbackend.aiService.AiCodeHelperServiceFactory;
 import asia.lynne.aiassistantbackend.aiService.PersistentChatMemoryStore;
+import asia.lynne.aiassistantbackend.config.ModelConfigProperties;
 import asia.lynne.aiassistantbackend.dto.ApiResponse;
 import asia.lynne.aiassistantbackend.dto.ChatMessageRecord;
+import asia.lynne.aiassistantbackend.dto.ModelInfo;
+import asia.lynne.aiassistantbackend.dto.PageResponse;
 import asia.lynne.aiassistantbackend.dto.SessionInfo;
 import asia.lynne.aiassistantbackend.entity.ChatMessageForStore;
 import asia.lynne.aiassistantbackend.mapper.ChatMessageMapper;
@@ -18,8 +22,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -35,6 +38,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 聊天控制器
  * 提供流式对话接口，支持会话记忆持久化
  *
+ * <p>认证方式：
+ * <ul>
+ *   <li>方式 1：Authorization 头 - Authorization: Bearer &lt;token&gt;</li>
+ *   <li>方式 2：Cookie - access_token=&lt;token&gt;</li>
+ * </ul>
+ *
+ * <p>所有接口都需要认证（@PreAuthorize("isAuthenticated()")），
+ * 未认证的请求将返回 403 Forbidden
+ *
  * @author LingLed
  * @version 1.0
  */
@@ -45,10 +57,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Validated
 public class ChatController {
 
-    private final AiCodeHelperService aiCodeHelperService;
+    private final AiCodeHelperServiceFactory aiCodeHelperServiceFactory;
     private final PersistentChatMemoryStore persistentChatMemoryStore;
     private final ChatMessageMapper chatMessageMapper;
     private final SessionIdUtil sessionIdUtil;
+    private final ModelConfigProperties modelConfigProperties;
 
     // 存储活跃的 TokenStream，用于取消
     private final Map<String, TokenStream> activeStreams = new ConcurrentHashMap<>();
@@ -59,40 +72,58 @@ public class ChatController {
      * 生成新的会话 ID
      * 用于前端创建新对话
      *
-     * @param userDetails 用户认证信息
      * @return 会话 ID
+     * @throws RuntimeException 如果无法获取当前用户 ID
      */
     @PostMapping("/session-id")
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<String> generateSessionId(@AuthenticationPrincipal UserDetails userDetails) {
-        Long userId = getUserIdFromUserDetails(userDetails);
+    public ApiResponse<String> generateSessionId() {
+        Long userId = getCurrentUserId();
         String sessionId = sessionIdUtil.generateSessionId(userId);
         log.info("用户 {} 生成新的 sessionId: {}", userId, sessionId);
         return ApiResponse.success(sessionId);
     }
 
     /**
-     * 获取用户的历史会话列表
+     * 获取用户的历史会话列表（支持分页）
      *
-     * @param userDetails 用户认证信息
-     * @return 会话列表
+     * @param page     页码（从 1 开始，默认 1）
+     * @param pageSize 每页大小（默认 20，最大 100）
+     * @return 分页会话列表，包含会话 ID、标题、消息数量、更新时间等信息
+     * @throws RuntimeException 如果无法获取当前用户 ID
      */
     @GetMapping("/sessions")
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<List<SessionInfo>> getSessions(@AuthenticationPrincipal UserDetails userDetails) {
-        Long userId = getUserIdFromUserDetails(userDetails);
+    public ApiResponse<PageResponse<SessionInfo>> getSessions(
+            @RequestParam(defaultValue = "1") Integer page,
+            @RequestParam(defaultValue = "20") Integer pageSize) {
+        Long userId = getCurrentUserId();
 
-        // 查询用户的所有会话
-        List<ChatMessageForStore> chatMessages = chatMessageMapper.findAllByUserId(userId);
+        // 参数校验
+        if (page < 1) {
+            page = 1;
+        }
+        if (pageSize < 1 || pageSize > 100) {
+            pageSize = 20;
+        }
+
+        // 计算偏移量
+        int offset = (page - 1) * pageSize;
+
+        // 查询总数
+        Long total = chatMessageMapper.countByUserId(userId);
+
+        // 查询分页数据
+        List<ChatMessageForStore> chatMessages = chatMessageMapper.findAllByUserIdWithPagination(userId, offset, pageSize);
 
         List<SessionInfo> sessions = new ArrayList<>();
 
         for (ChatMessageForStore chatMessage : chatMessages) {
             String sessionId = chatMessage.getSessionId();
-            
+
             // 解析消息 JSON
             List<ChatMessage> messages = ChatMessageDeserializer.messagesFromJson(chatMessage.getMessagesJson());
-            
+
             // 提取第一条 UserMessage 作为标题
             String title = null;
             for (ChatMessage message : messages) {
@@ -122,23 +153,24 @@ public class ChatController {
             sessions.add(sessionInfo);
         }
 
-        log.info("用户 {} 获取会话列表，共 {} 个会话", userId, sessions.size());
-        return ApiResponse.success(sessions);
+        PageResponse<SessionInfo> pageResponse = PageResponse.of(page, pageSize, total, sessions);
+
+        log.info("用户 {} 获取会话列表，第 {} 页，每页 {} 条，共 {} 条记录", userId, page, pageSize, total);
+        return ApiResponse.success(pageResponse);
     }
 
     /**
      * 获取指定会话的历史聊天记录
      *
-     * @param sessionId   会话 ID（可选，不提供则获取默认会话）
-     * @param userDetails 用户认证信息
-     * @return 历史消息列表
+     * @param sessionId 会话 ID
+     * @return 历史消息列表，包含消息类型（USER/AI）、内容和索引
+     * @throws RuntimeException 如果无法获取当前用户 ID
      */
     @GetMapping("/sessions/{sessionId}")
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<List<ChatMessageRecord>> getSessionHistory(
-            @PathVariable(required = false) String sessionId,
-            @AuthenticationPrincipal UserDetails userDetails) {
-        Long userId = getUserIdFromUserDetails(userDetails);
+            @PathVariable(required = false) String sessionId) {
+        Long userId = getCurrentUserId();
 
         // 查询指定会话的消息
         ChatMessageForStore chatMessage = chatMessageMapper.findByUserIdAndSessionId(userId, sessionId);
@@ -184,21 +216,34 @@ public class ChatController {
 
     /**
      * 流式对话（使用 user_id 作为 memoryId）
-     * 支持单个会话模式
+     * 支持单个会话模式，适用于每个用户只有一个会话的场景
      *
-     * @param message   用户消息
-     * @param userDetails 用户认证信息
+     * <p>响应格式（SSE）：
+     * <ul>
+     *   <li>message: 流式内容片段</li>
+     *   <li>done: 完成信号，包含 tokenUsage 和 finishReason</li>
+     *   <li>error: 错误信息</li>
+     * </ul>
+     *
+     * @param message      用户消息（不能为空）
+     * @param model        模型名称（可选，默认使用第一个可用模型）
+     * @param enableSearch 是否启用网络搜索（可选，默认 true）
      * @return SSE 流式响应
+     * @throws RuntimeException 如果无法获取当前用户 ID 或没有可用模型
      */
     @PostMapping(value = "/stream", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SseEmitter streamChat(
             @RequestBody @NotBlank(message = "消息不能为空") String message,
-            @AuthenticationPrincipal UserDetails userDetails) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false, defaultValue = "true") Boolean enableSearch) {
 
-        // 从 UserDetails 中获取用户 ID
-        Long userId = getUserIdFromUserDetails(userDetails);
+        // 从 SecurityContext 中获取用户 ID
+        Long userId = getCurrentUserId();
 
-        log.info("用户 {} 发送消息: {}", userId, message);
+        // 获取 AI 服务
+        AiCodeHelperService aiCodeHelperService = getAiService(model, enableSearch);
+
+        log.info("用户 {} 发送消息: {} (model: {}, enableSearch: {})", userId, message, model, enableSearch);
 
         // 生成唯一的 streamId
         String streamId = userId + ":" + System.currentTimeMillis();
@@ -207,8 +252,8 @@ public class ChatController {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         cancellationFlags.put(streamId, cancelled);
 
-        // 创建 SSE 发射器，超时时间 30 秒
-        SseEmitter emitter = new SseEmitter(30000L);
+        // 创建 SSE 发射器，超时时间 180 秒
+        SseEmitter emitter = new SseEmitter(180000L);
 
         // 清理资源
         emitter.onCompletion(() -> {
@@ -261,8 +306,8 @@ public class ChatController {
                             // 发送完成信号
                             emitter.send(SseEmitter.event()
                                     .data(Map.of(
-                                        "tokenUsage", response.tokenUsage(),
-                                        "finishReason", response.finishReason()
+                                            "tokenUsage", response.tokenUsage(),
+                                            "finishReason", response.finishReason()
                                     ))
                                     .name("done"));
                             emitter.complete();
@@ -294,22 +339,35 @@ public class ChatController {
 
     /**
      * 流式对话（支持多会话）
-     * 使用 user_id:session_id 作为 memoryId
+     * 使用 user_id:session_id 作为 memoryId，适用于同一用户多个独立会话的场景
      *
-     * @param sessionId 会话 ID
-     * @param message   用户消息
-     * @param userDetails 用户认证信息
+     * <p>响应格式（SSE）：
+     * <ul>
+     *   <li>message: 流式内容片段</li>
+     *   <li>done: 完成信号，包含 tokenUsage 和 finishReason</li>
+     *   <li>error: 错误信息</li>
+     * </ul>
+     *
+     * @param sessionId    会话 ID（不能为空）
+     * @param message      用户消息（不能为空）
+     * @param model        模型名称（可选，默认使用第一个可用模型）
+     * @param enableSearch 是否启用网络搜索（可选，默认 true）
      * @return SSE 流式响应
+     * @throws RuntimeException 如果无法获取当前用户 ID 或没有可用模型
      */
     @PostMapping(value = "/stream/{sessionId}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public SseEmitter streamChatWithSession(
             @PathVariable @NotBlank(message = "会话 ID 不能为空") String sessionId,
             @RequestBody @NotBlank(message = "消息不能为空") String message,
-            @AuthenticationPrincipal UserDetails userDetails) {
+            @RequestParam(required = false) String model,
+            @RequestParam(required = false, defaultValue = "true") Boolean enableSearch) {
 
-        Long userId = getUserIdFromUserDetails(userDetails);
+        Long userId = getCurrentUserId();
 
-        log.info("用户 {} 在会话 {} 中发送消息: {}", userId, sessionId, message);
+        // 获取 AI 服务
+        AiCodeHelperService aiCodeHelperService = getAiService(model, enableSearch);
+
+        log.info("用户 {} 在会话 {} 中发送消息: {} (model: {}, enableSearch: {})", userId, sessionId, message, model, enableSearch);
 
         // 生成唯一的 streamId
         String streamId = userId + ":" + sessionId + ":" + System.currentTimeMillis();
@@ -368,8 +426,8 @@ public class ChatController {
                         try {
                             emitter.send(SseEmitter.event()
                                     .data(Map.of(
-                                        "tokenUsage", response.tokenUsage(),
-                                        "finishReason", response.finishReason()
+                                            "tokenUsage", response.tokenUsage(),
+                                            "finishReason", response.finishReason()
                                     ))
                                     .name("done"));
                             emitter.complete();
@@ -402,91 +460,125 @@ public class ChatController {
     /**
      * 清空当前用户的所有会话消息
      *
-     * @param userDetails 用户认证信息
-     * @return 操作结果
+     * @return 操作结果，包含删除的消息数量
+     * @throws RuntimeException 如果无法获取当前用户 ID
      */
     @DeleteMapping("/clear")
     @PreAuthorize("isAuthenticated()")
-    public ApiResponse<String> clearAllMessages(@AuthenticationPrincipal UserDetails userDetails) {
-        Long userId = getUserIdFromUserDetails(userDetails);
+    public ApiResponse<String> clearAllMessages() {
+        Long userId = getCurrentUserId();
         int deleted = persistentChatMemoryStore.clearAllMessages(userId);
         return ApiResponse.success("成功清空 " + deleted + " 条会话消息");
     }
 
     /**
+     * 删除指定会话的记忆
+     *
+     * @param sessionId 会话 ID
+     * @return 操作结果，包含删除的消息数量
+     * @throws RuntimeException 如果无法获取当前用户 ID
+     */
+    @DeleteMapping("/memory/{sessionId}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<String> deleteSessionMemory(
+            @PathVariable String sessionId) {
+        Long userId = getCurrentUserId();
+        int deleted = persistentChatMemoryStore.deleteByUserIdAndSessionId(userId, sessionId);
+        return ApiResponse.success("成功删除会话 " + sessionId + " 的记忆，影响行数: " + deleted);
+    }
 
-         * 删除指定会话的记忆
 
-         *
+    /**
+     * 删除默认会话的记忆
+     * 默认会话是使用 user_id 作为 memoryId 的会话
+     *
+     * @return 操作结果，包含删除的消息数量
+     * @throws RuntimeException 如果无法获取当前用户 ID
+     */
+    @DeleteMapping("/memory")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<String> deleteDefaultMemory() {
+        Long userId = getCurrentUserId();
+        int deleted = persistentChatMemoryStore.deleteByUserIdAndSessionId(userId, null);
+        return ApiResponse.success("成功删除默认会话的记忆，影响行数: " + deleted);
+    }
 
-         * @param sessionId   会话 ID（可选，如果不提供则删除默认会话）
 
-         * @param userDetails 用户认证信息
+    /**
+     * 获取可用的模型列表
+     *
+     * @return 模型列表，包含模型名称、显示名称、描述、温度参数、最大 token 数等信息
+     */
+    @GetMapping("/models")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<List<ModelInfo>> getModels() {
+        List<ModelConfigProperties.Model> models = modelConfigProperties.getModels();
 
-         * @return 操作结果
-
-         */
-
-        @DeleteMapping("/memory/{sessionId}")
-
-        @PreAuthorize("isAuthenticated()")
-
-        public ApiResponse<String> deleteSessionMemory(
-
-                @PathVariable String sessionId,
-
-                @AuthenticationPrincipal UserDetails userDetails) {
-
-            Long userId = getUserIdFromUserDetails(userDetails);
-
-            int deleted = persistentChatMemoryStore.deleteByUserIdAndSessionId(userId, sessionId);
-
-            return ApiResponse.success("成功删除会话 " + sessionId + " 的记忆，影响行数: " + deleted);
-
+        if (models == null || models.isEmpty()) {
+            return ApiResponse.success(new ArrayList<>());
         }
 
-    
+        List<ModelInfo> modelInfos = new ArrayList<>();
+        for (ModelConfigProperties.Model model : models) {
+            ModelInfo modelInfo = ModelInfo.builder()
+                    .name(model.getName())
+                    .modelName(model.getModelName())
+                    .description(model.getDescription())
+                    .temperature(model.getTemperature())
+                    .maxTokens(model.getMaxTokens())
+                    .supportsSearch(true)
+                    .build();
 
-        /**
-
-         * 删除默认会话的记忆
-
-         *
-
-         * @param userDetails 用户认证信息
-
-         * @return 操作结果
-
-         */
-
-        @DeleteMapping("/memory")
-
-        @PreAuthorize("isAuthenticated()")
-
-        public ApiResponse<String> deleteDefaultMemory(@AuthenticationPrincipal UserDetails userDetails) {
-
-            Long userId = getUserIdFromUserDetails(userDetails);
-
-            int deleted = persistentChatMemoryStore.deleteByUserIdAndSessionId(userId, null);
-
-            return ApiResponse.success("成功删除默认会话的记忆，影响行数: " + deleted);
-
+            modelInfos.add(modelInfo);
         }
+
+        log.info("返回可用模型列表，共 {} 个模型", modelInfos.size());
+        return ApiResponse.success(modelInfos);
+    }
+
+
+    /**
+     * 获取 AI 服务
+     *
+     * @param model        模型名称（可选，如果为空则使用第一个可用模型）
+     * @param enableSearch 是否启用搜索
+     * @return AiCodeHelperService 实例
+     * @throws IllegalArgumentException 如果没有可用的模型
+     */
+
+    private AiCodeHelperService getAiService(String model, Boolean enableSearch) {
+        // 如果没有指定模型，使用第一个可用的模型
+        if (model == null || model.trim().isEmpty()) {
+            List<ModelConfigProperties.Model> models = modelConfigProperties.getModels();
+            if (models != null && !models.isEmpty()) {
+                for (ModelConfigProperties.Model m : models) {
+                    model = m.getName();
+                    break;
+                }
+            }
+        }
+        // 如果仍然没有找到模型，抛出异常
+        if (model == null || model.trim().isEmpty()) {
+            throw new IllegalArgumentException("没有可用的模型，请检查配置");
+        }
+        return aiCodeHelperServiceFactory.getAiService(model, enableSearch);
+    }
 
     /**
      * 取消流式输出
      *
-     * @param streamId   流式输出 ID
-     * @param userDetails 用户认证信息
+     * <p>用户只能取消属于自己会话的流式输出
+     *
+     * @param streamId 流式输出 ID（格式：userId:timestamp 或 userId:sessionId:timestamp）
      * @return 操作结果
+     * @throws RuntimeException 如果无法获取当前用户 ID
      */
     @PostMapping("/cancel/{streamId}")
     @PreAuthorize("isAuthenticated()")
     public ApiResponse<String> cancelStream(
-            @PathVariable String streamId,
-            @AuthenticationPrincipal UserDetails userDetails) {
+            @PathVariable String streamId) {
 
-        Long userId = getUserIdFromUserDetails(userDetails);
+        Long userId = getCurrentUserId();
 
         // 验证 streamId 是否属于当前用户
         if (!streamId.startsWith(userId + ":")) {
@@ -515,19 +607,15 @@ public class ChatController {
     }
 
     /**
-     * 从 UserDetails 中提取用户 ID
-     * 这里假设 username 存储的是用户 ID
-     * 如果你的 UserDetails 实现不同，请修改此方法
+     * 从 SecurityContext 中获取当前用户 ID
      *
-     * @param userDetails 用户认证信息
      * @return 用户 ID
      */
-    private Long getUserIdFromUserDetails(UserDetails userDetails) {
-        try {
-            return Long.parseLong(userDetails.getUsername());
-        } catch (NumberFormatException e) {
-            log.error("无法从 UserDetails 中解析用户 ID: {}", userDetails.getUsername(), e);
-            throw new RuntimeException("用户 ID 格式错误", e);
+    private Long getCurrentUserId() {
+        Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        if (principal instanceof Long) {
+            return (Long) principal;
         }
+        throw new RuntimeException("无法获取当前用户 ID，认证信息格式错误");
     }
 }

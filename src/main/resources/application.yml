@@ -31,15 +31,45 @@ jwt:
   access-token-expiration: 3600000
   refresh-token-expiration: 604800000
 
+# LangChain4j 配置
 langchain4j:
   community:
     dashscope:
-      chat-model:
-        api-key: <API-KEY>
-        model-name: qwen-vl-max # 选择模型前往阿里云官网查看
       embedding-model:
         api-key: <API-KEY>
         model-name: text-embedding-v4
+
+# AI 模型配置
+ai:
+  models:
+    # 模型配置列表，每个模型会自动创建 enableSearch=true 和 enableSearch=false 两个实例
+    - name: qwen-max          # 模型名称（用于选择模型）
+      api-key: <API-KEY>      # 通义千问 API Key（必填）
+      modelName: qwen-max    # 模型名称（必填），如：qwen-max、qwen-plus、qwen-turbo
+      temperature: 0.7        # 温度参数，控制输出的随机性（可选，默认 0.7）
+      maxTokens: 4096         # 最大输出 token 数（可选，默认 4096）
+      topP: null              # Top P 采样参数（可选）
+      topK: null              # Top K 采样参数（可选）
+      stops: []               # 停止词列表（可选）
+      enabled: true           # 是否启用该模型（可选，默认 true）
+      description: "通义千问最强模型"  # 模型描述（可选）
+
+    # 可以添加更多模型配置
+    # - name: qwen-plus
+    #   api-key: <API-KEY>
+    #   modelName: qwen-plus
+    #   temperature: 0.7
+    #   maxTokens: 4096
+    #   enabled: true
+    #   description: "通义千问增强模型"
+
+    # - name: qwen-turbo
+    #   api-key: <API-KEY>
+    #   modelName: qwen-turbo
+    #   temperature: 0.7
+    #   maxTokens: 4096
+    #   enabled: true
+    #   description: "通义千问快速模型"
 
 # RAG 文档切割配置
 rag:
@@ -77,3 +107,5 @@ file:
     user-dir: users
     # 全局文档存储目录
     global-dir: global
+
+

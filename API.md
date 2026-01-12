@@ -7,6 +7,32 @@
 - Base URL: `http://localhost:8080`
 - Content-Type: `application/json`
 
+## 认证方式
+
+系统支持两种认证方式，优先使用 Cookie，如果 Cookie 不存在则使用 Authorization 请求头：
+
+### 方式 1：Cookie（推荐）
+
+登录后，系统会自动设置以下 Cookie：
+
+- `access_token`: Access Token，有效期 1 小时
+- `refresh_token`: Refresh Token，有效期 7 天
+
+浏览器会自动在后续请求中发送这些 Cookie，无需手动处理。
+
+### 方式 2：Authorization 请求头
+
+如果无法使用 Cookie（如跨域请求），可以在请求头中携带 Token：
+
+```http
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**注意：**
+- 大部分接口（如 `/api/chat/**`）需要认证，未认证的请求将返回 403 Forbidden
+- Refresh Token 相关接口（刷新、登出）优先使用 Cookie
+- 文档中的示例同时展示了两种方式的使用
+
 ## 通用响应格式
 
 所有接口返回统一的 JSON 格式：
@@ -1016,9 +1042,9 @@ curl -X GET http://localhost:8080/api/documents/list/global \
 }
 ```
 
-### 7. 获取文档原文
+### 7. 获取文档信息
 
-获取指定文档的完整内容，包括文件名、大小、类型等信息。
+获取指定文档的基本信息（不包括文件内容）。
 
 **接口地址：** `GET /api/documents/{id}`
 
@@ -1047,16 +1073,33 @@ curl -X GET http://localhost:8080/api/documents/1 \
     "id": 1,
     "userId": 123,
     "fileName": "document1.txt",
-    "fileContent": "这是文档的完整内容...",
+    "filePath": "./uploads/users/123/550e8400-e29b-41d4-a716-446655440000.txt",
     "fileSize": 1024,
     "fileType": "text/plain",
     "isGlobal": false,
     "status": 1,
+    "documentId": "550e8400-e29b-41d4-a716-446655440000",
     "createdAt": "2026-01-10T10:00:00",
     "updatedAt": "2026-01-10T10:00:00"
   }
 }
 ```
+
+**响应字段说明：**
+
+| 字段名 | 类型 | 说明 |
+|--------|------|------|
+| id | Long | 文档记录 ID |
+| userId | Long | 用户 ID |
+| fileName | String | 原始文件名（不含 UUID） |
+| filePath | String | 文件存储路径（磁盘上的完整路径，包含 UUID） |
+| fileSize | Long | 文件大小（字节） |
+| fileType | String | 文件类型（MIME 类型） |
+| isGlobal | Boolean | 是否为全局文档 |
+| status | Integer | 状态（1-正常，0-已删除） |
+| documentId | String | 文档唯一标识（UUID），用于向量数据库过滤和删除 |
+| createdAt | LocalDateTime | 创建时间 |
+| updatedAt | LocalDateTime | 更新时间 |
 
 **错误响应示例：**
 
@@ -1075,6 +1118,8 @@ curl -X GET http://localhost:8080/api/documents/1 \
   "data": null
 }
 ```
+
+**注意：** 此接口只返回文档的基本信息，不包括文件内容。如需下载文件内容，请使用下载接口。
 
 ### 8. 删除文档
 
@@ -1325,6 +1370,119 @@ curl -X POST http://localhost:8080/api/documents/upload/text \
 
 ---
 
+## 模型管理接口
+
+### 功能特性
+
+- 获取可用模型列表
+- 支持多模型配置
+- 每个模型支持启用/禁用网络搜索
+
+### 1. 获取可用模型列表
+
+获取系统中所有已配置的模型信息。
+
+**接口地址：** `GET /api/chat/models`
+
+**权限要求：** 已登录用户
+
+**请求示例：**
+
+```http
+GET /api/chat/models
+Authorization: Bearer YOUR_ACCESS_TOKEN
+```
+
+**使用 curl:**
+
+```bash
+curl -X GET http://localhost:8080/api/chat/models \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+```
+
+**响应示例：**
+
+```json
+{
+  "code": 200,
+  "message": "success",
+  "data": [
+    {
+      "name": "qwen-max",
+      "modelName": "qwen-max",
+      "description": "通义千问最强模型",
+      "temperature": 0.7,
+      "maxTokens": 4096,
+      "supportsSearch": true
+    },
+    {
+      "name": "qwen-plus",
+      "modelName": "qwen-plus",
+      "description": "通义千问增强模型",
+      "temperature": 0.7,
+      "maxTokens": 4096,
+      "supportsSearch": true
+    }
+  ]
+}
+```
+
+**响应字段说明：**
+
+| 字段名 | 类型 | 说明 |
+|--------|------|------|
+| name | String | 模型名称（用于选择模型） |
+| modelName | String | 模型实际名称 |
+| description | String | 模型描述 |
+| temperature | Double | 温度参数，控制输出的随机性 |
+| maxTokens | Integer | 最大输出 token 数 |
+| supportsSearch | Boolean | 是否支持网络搜索 |
+
+**JavaScript 使用示例：**
+
+```javascript
+// 获取可用模型列表
+async function getAvailableModels() {
+  const response = await fetch('/api/chat/models', {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${accessToken}`
+    }
+  });
+  
+  const result = await response.json();
+  
+  if (result.code === 200) {
+    // 显示模型选择器
+    displayModelSelector(result.data);
+  }
+}
+
+// 显示模型选择器
+function displayModelSelector(models) {
+  const select = document.getElementById('model-select');
+  select.innerHTML = '';
+  
+  models.forEach(model => {
+    const option = document.createElement('option');
+    option.value = model.name;
+    option.textContent = `${model.name} - ${model.description}`;
+    select.appendChild(option);
+  });
+}
+
+// 发送消息时使用选择的模型
+async function sendMessage(message) {
+  const selectedModel = document.getElementById('model-select').value;
+  const enableSearch = document.getElementById('enable-search').checked;
+  
+  const url = `/api/chat/stream?model=${selectedModel}&enableSearch=${enableSearch}`;
+  // ... 发送消息逻辑
+}
+```
+
+---
+
 ## 聊天对话接口
 
 ### 功能特性
@@ -1353,6 +1511,8 @@ curl -X POST http://localhost:8080/api/documents/upload/text \
 | 参数名 | 类型 | 必填 | 说明 |
 |--------|------|------|------|
 | message | String | 是 | 用户消息内容 |
+| model | String | 否 | 模型名称，不提供则使用第一个可用模型 |
+| enableSearch | Boolean | 否 | 是否启用网络搜索，默认 true |
 
 **请求示例：**
 
@@ -1368,10 +1528,17 @@ Content-Type: application/json
 **使用 curl:**
 
 ```bash
+# 基础对话（使用默认模型）
 curl -N -X POST http://localhost:8080/api/chat/stream \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"message": "你好，请介绍一下 Java"}'
+
+# 指定模型和禁用搜索
+curl -N -X POST "http://localhost:8080/api/chat/stream?model=qwen-plus&enableSearch=false" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "介绍一下 Spring Boot"}'
 ```
 
 **响应格式：** Server-Sent Events (SSE) 流式响应
@@ -1390,7 +1557,7 @@ data: 编程语言...
 2. **done** - 完成信号
 ```
 event: done
-data: [DONE]
+data: {"tokenUsage":{"inputTokenCount":50,"outputTokenCount":200,"totalTokenCount":250},"finishReason":"STOP"}
 ```
 
 3. **error** - 错误信息
@@ -1398,6 +1565,16 @@ data: [DONE]
 event: error
 data: 错误: 发生了一些问题
 ```
+
+**done 事件字段说明：**
+
+| 字段名 | 类型 | 说明 |
+|--------|------|------|
+| tokenUsage | Object | Token 使用情况 |
+| tokenUsage.inputTokenCount | Integer | 输入 token 数 |
+| tokenUsage.outputTokenCount | Integer | 输出 token 数 |
+| tokenUsage.totalTokenCount | Integer | 总 token 数 |
+| finishReason | String | 完成原因（如：STOP、LENGTH、ERROR 等） |
 
 **JavaScript 使用示例：**
 
@@ -1471,6 +1648,8 @@ async function cancelCurrentStream() {
 | 参数名 | 类型 | 必填 | 说明 |
 |--------|------|------|------|
 | message | String | 是 | 用户消息内容 |
+| model | String | 否 | 模型名称，不提供则使用第一个可用模型 |
+| enableSearch | Boolean | 否 | 是否启用网络搜索，默认 true |
 
 **请求示例：**
 
@@ -1486,7 +1665,14 @@ Content-Type: application/json
 **使用 curl:**
 
 ```bash
+# 基础对话（使用默认模型）
 curl -N -X POST http://localhost:8080/api/chat/stream/session-001 \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "介绍一下 Spring Boot"}'
+
+# 指定模型和启用搜索
+curl -N -X POST "http://localhost:8080/api/chat/stream/session-001?model=qwen-max&enableSearch=true" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"message": "介绍一下 Spring Boot"}'
@@ -1643,25 +1829,37 @@ async function sendMessage(message) {
 3. **会话隔离**：每个会话使用独立的 sessionId，确保数据隔离
 4. **权限控制**：通过 sessionId 校验防止用户访问其他用户的会话
 
-### 4. 获取历史会话列表
+### 4. 获取历史会话列表（支持分页）
 
-获取当前用户的所有历史会话列表，包括会话 ID、标题、消息数量和时间信息。
+获取当前用户的历史会话列表，包括会话 ID、标题、消息数量和时间信息。支持分页查询，避免一次性加载过多数据。
 
 **接口地址：** `GET /api/chat/sessions`
 
 **权限要求：** 已登录用户
 
+**请求参数：**
+
+| 参数名 | 类型 | 必填 | 说明 |
+|--------|------|------|------|
+| page | Integer | 否 | 页码（从 1 开始），默认 1 |
+| pageSize | Integer | 否 | 每页大小，默认 20，最大 100 |
+
 **请求示例：**
 
 ```http
-GET /api/chat/sessions
+GET /api/chat/sessions?page=1&pageSize=20
 Authorization: Bearer YOUR_ACCESS_TOKEN
 ```
 
 **使用 curl:**
 
 ```bash
-curl -X GET http://localhost:8080/api/chat/sessions \
+# 获取第 1 页，每页 20 条
+curl -X GET "http://localhost:8080/api/chat/sessions?page=1&pageSize=20" \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+
+# 获取第 2 页，每页 10 条
+curl -X GET "http://localhost:8080/api/chat/sessions?page=2&pageSize=10" \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
 ```
 
@@ -1671,33 +1869,51 @@ curl -X GET http://localhost:8080/api/chat/sessions \
 {
   "code": 200,
   "message": "success",
-  "data": [
-    {
-      "sessionId": "session-001",
-      "title": "你好，我想了解Java",
-      "messageCount": 10,
-      "updatedAt": "2026-01-08T10:30:00",
-      "createdAt": "2026-01-08T09:00:00"
-    },
-    {
-      "sessionId": "session-002",
-      "title": "介绍一下Python...",
-      "messageCount": 8,
-      "updatedAt": "2026-01-08T11:00:00",
-      "createdAt": "2026-01-08T10:00:00"
-    },
-    {
-      "sessionId": null,
-      "title": "默认会话",
-      "messageCount": 5,
-      "updatedAt": "2026-01-08T08:30:00",
-      "createdAt": "2026-01-08T08:00:00"
-    }
-  ]
+  "data": {
+    "page": 1,
+    "pageSize": 20,
+    "total": 45,
+    "totalPages": 3,
+    "data": [
+      {
+        "sessionId": "session-001",
+        "title": "你好，我想了解Java",
+        "messageCount": 10,
+        "updatedAt": "2026-01-08T10:30:00",
+        "createdAt": "2026-01-08T09:00:00"
+      },
+      {
+        "sessionId": "session-002",
+        "title": "介绍一下Python...",
+        "messageCount": 8,
+        "updatedAt": "2026-01-08T11:00:00",
+        "createdAt": "2026-01-08T10:00:00"
+      },
+      {
+        "sessionId": null,
+        "title": "默认会话",
+        "messageCount": 5,
+        "updatedAt": "2026-01-08T08:30:00",
+        "createdAt": "2026-01-08T08:00:00"
+      }
+    ]
+  }
 }
 ```
 
 **响应字段说明：**
+
+**分页信息：**
+
+| 字段名 | 类型 | 说明 |
+|--------|------|------|
+| page | Integer | 当前页码（从 1 开始） |
+| pageSize | Integer | 每页大小 |
+| total | Long | 总记录数 |
+| totalPages | Integer | 总页数 |
+| data | Array | 会话列表数据 |
+
+**会话信息：**
 
 | 字段名 | 类型 | 说明 |
 |--------|------|------|
@@ -1710,29 +1926,34 @@ curl -X GET http://localhost:8080/api/chat/sessions \
 **JavaScript 使用示例：**
 
 ```javascript
-// 获取会话列表
-async function getSessions() {
-  const response = await fetch('/api/chat/sessions', {
+let currentPage = 1;
+let pageSize = 20;
+
+// 获取会话列表（分页）
+async function getSessions(page = 1, pageSize = 20) {
+  const response = await fetch(`/api/chat/sessions?page=${page}&pageSize=${pageSize}`, {
     method: 'GET',
     headers: {
       'Authorization': `Bearer ${accessToken}`
     }
   });
-  
+
   const result = await response.json();
-  
+
   if (result.code === 200) {
     // 显示会话列表
     displaySessions(result.data);
+    // 更新分页信息
+    updatePagination(result.data);
   }
 }
 
 // 显示会话列表
-function displaySessions(sessions) {
+function displaySessions(pageResponse) {
   const container = document.getElementById('sessions-container');
   container.innerHTML = '';
-  
-  sessions.forEach(session => {
+
+  pageResponse.data.forEach(session => {
     const sessionItem = document.createElement('div');
     sessionItem.className = 'session-item';
     sessionItem.innerHTML = `
@@ -1744,6 +1965,38 @@ function displaySessions(sessions) {
     `;
     container.appendChild(sessionItem);
   });
+}
+
+// 更新分页控件
+function updatePagination(pageResponse) {
+  const { page, pageSize, total, totalPages } = pageResponse;
+
+  // 显示分页信息
+  document.getElementById('pagination-info').textContent =
+    `第 ${page} / ${totalPages} 页，共 ${total} 条记录`;
+
+  // 更新分页按钮状态
+  document.getElementById('prev-page').disabled = page <= 1;
+  document.getElementById('next-page').disabled = page >= totalPages;
+
+  currentPage = page;
+}
+
+// 上一页
+function goToPrevPage() {
+  if (currentPage > 1) {
+    getSessions(currentPage - 1, pageSize);
+  }
+}
+
+// 下一页
+function goToNextPage() {
+  getSessions(currentPage + 1, pageSize);
+}
+
+// 跳转到指定页
+function goToPage(page) {
+  getSessions(page, pageSize);
 }
 
 // 继续对话
@@ -1781,6 +2034,8 @@ async function deleteSession(sessionId) {
 
 **特性说明：**
 
+- ✅ **分页查询**：支持分页查询，避免一次性加载过多数据
+- ✅ **参数校验**：自动校验分页参数，page 必须 ≥ 1，pageSize 范围 1-100
 - ✅ **权限控制**：只有登录用户可以查看自己的会话
 - ✅ **标题提取**：自动提取第一条用户消息作为标题
 - ✅ **标题截断**：标题超过 50 字符自动截断并添加 "..."
@@ -1788,6 +2043,7 @@ async function deleteSession(sessionId) {
 - ✅ **排序**：按更新时间降序排列（最新会话在前）
 - ✅ **消息统计**：显示每个会话的消息数量
 - ✅ **时间信息**：包含创建时间和更新时间
+- ✅ **分页信息**：返回总记录数、总页数等分页信息
 
 ### 5. 获取指定会话的历史聊天记录
 
@@ -2282,98 +2538,6 @@ document.getElementById('cancel-button').addEventListener('click', cancelStream)
 | ✅ **防跨用户**：用户 A 无法使用用户 B 的 sessionId（用户 ID 不匹配） |
 | ✅ **无状态**：无需存储到数据库或缓存，降低系统复杂度 |
 | ✅ **永久有效**：sessionId 不会过期，可长期使用 |
-
-### 会话记忆配置
-
-在 `application.yml` 中配置会话记忆参数：
-
-```yaml
-# 会话记忆配置
-chat:
-  memory:
-    max-messages: 10  # 保留的最大消息数量
-```
-
-**配置参数说明：**
-
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| max-messages | 保留的最大消息数量 | 10 |
-
-**注意事项：**
-- 消息数量包括用户消息和 AI 回复
-- 较大的值会保留更多上下文，但会增加 token 消耗
-- 较小的值会节省 token，但可能丢失早期对话上下文
-- 建议根据实际需求调整，通常 10-20 条消息较为合适
-
----
-
-## RAG 配置说明
-
-在 `application.yml` 中配置 RAG 相关参数：
-
-```yaml
-# RAG 文档切割配置
-rag:
-  document:
-    # 文档切割最大字符数
-    max-chunk-size: 1000
-    # 文档切割重叠字符数
-    chunk-overlap: 200
-    # 检索时最多返回的结果数
-    max-results: 5
-    # 检索最低相似度分数
-    min-score: 0.75
-
-# PgVector 向量数据库配置
-pgvector:
-  host: localhost
-  port: 5432
-  database: postgres
-  user: postgres
-  password: your_password
-  table: my_embeddings
-```
-
-### 配置参数说明
-
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| max-chunk-size | 文档切割的最大字符数 | 1000 |
-| chunk-overlap | 文档切割的重叠字符数 | 200 |
-| max-results | 检索时最多返回的结果数 | 5 |
-| min-score | 检索的最低相似度分数（0-1） | 0.75 |
-
-### 文档摄取器配置
-
-文档摄取器包含以下转换器：
-
-1. **documentTransformer**：
-   - 为每个文档生成唯一的 document_id
-   - 将 document_id 添加到文档元数据中
-
-2. **textSegmentTransformer**：
-   - 将 document_id 传递给所有文本段
-   - 在文本段前添加文件名，提高检索质量
-
-3. **documentSplitter**：
-   - 按段落切割文档
-   - 最大字符数：1000
-   - 重叠字符数：200
-
-### 向量数据库删除
-
-删除文档时，系统会自动删除向量数据库中对应的嵌入数据：
-
-- **删除方式**：使用 document_id 作为过滤器
-- **删除范围**：删除所有匹配的嵌入数据（一个文档可能被切割成多个文本段）
-- **数据一致性**：确保向量数据库、磁盘文件、数据库记录同步删除
-
-**技术实现：**
-```java
-Filter filter = new IsEqualTo("document_id", document.getDocumentId());
-embeddingStore.removeAll(filter);
-```
 
 ## Token 获取方式
 
