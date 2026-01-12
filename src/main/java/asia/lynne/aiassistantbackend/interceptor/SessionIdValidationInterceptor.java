@@ -26,6 +26,11 @@ public class SessionIdValidationInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        // 如果是异步请求或响应已经提交，放行
+        if (request.isAsyncStarted() || response.isCommitted()) {
+            return true;
+        }
+        
         // 从路径中提取 sessionId
         String sessionId = extractSessionId(request.getRequestURI());
         
@@ -36,7 +41,7 @@ public class SessionIdValidationInterceptor implements HandlerInterceptor {
         
         // 获取当前用户 ID
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !authentication.isAuthenticated()) {
+        if (authentication == null || !authentication.isAuthenticated() || "anonymousUser".equals(authentication.getName())) {
             log.warn("用户未登录，拒绝访问 sessionId: {}", sessionId);
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType("application/json;charset=UTF-8");
@@ -58,7 +63,7 @@ public class SessionIdValidationInterceptor implements HandlerInterceptor {
             
             return true;
         } catch (NumberFormatException e) {
-            log.error("无法解析用户 ID", e);
+            log.error("无法解析用户 ID: {}", authentication.getName(), e);
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write("{\"code\":500,\"message\":\"服务器错误\",\"data\":null}");

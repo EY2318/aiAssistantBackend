@@ -29,7 +29,7 @@
             id, user_id, session_id, messages_json, message_count, created_at, updated_at
         FROM ai_assistant.chat_messages
         WHERE user_id = #{userId}
-        ORDER BY updated_at DESC
+        ORDER BY created_at DESC
     </select>
 
     <!-- 分页获取用户的会话列表 -->
@@ -38,7 +38,7 @@
             id, user_id, session_id, messages_json, message_count, created_at, updated_at
         FROM ai_assistant.chat_messages
         WHERE user_id = #{userId}
-        ORDER BY updated_at DESC
+        ORDER BY created_at DESC
         LIMIT #{pageSize} OFFSET #{offset}
     </select>
 
@@ -50,17 +50,16 @@
     </select>
 
     <!-- 保存或更新会话消息 -->
-    <insert id="saveOrUpdate" useGeneratedKeys="true" keyProperty="id">
+    <insert id="saveOrUpdate">
         INSERT INTO ai_assistant.chat_messages 
             (user_id, session_id, messages_json, message_count, created_at, updated_at)
         VALUES 
-            (#{userId}, #{sessionId}, #{messagesJson}, #{messageCount}, NOW(), NOW())
+            (#{userId}, #{sessionId}, #{messagesJson}::jsonb, #{messageCount}, NOW(), NOW())
         ON CONFLICT (user_id, session_id)
         DO UPDATE SET
-            messages_json = EXCLUDED.messages_json,
+            messages_json = EXCLUDED.messages_json::jsonb,
             message_count = EXCLUDED.message_count,
             updated_at = NOW()
-        RETURNING id, user_id, session_id, messages_json, message_count, created_at, updated_at
     </insert>
 
     <!-- 删除用户的会话消息 -->

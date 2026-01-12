@@ -2,7 +2,7 @@
 CREATE TABLE IF NOT EXISTS ai_assistant.chat_messages (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL,                    -- 用户 ID，作为记忆隔离的标识
-    session_id VARCHAR(100),                    -- 会话 ID（可选，用于同一用户的多会话支持）
+    session_id VARCHAR(500),                    -- 会话 ID（可选，用于同一用户的多会话支持）
     messages_json JSONB NOT NULL,               -- 消息 JSON 数据（保存最近的 10 条消息，用于记忆窗口）
     message_count INTEGER DEFAULT 0,            -- 当前保存的消息数量（记忆窗口大小）
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -25,3 +25,12 @@ COMMENT ON COLUMN ai_assistant.chat_messages.user_id IS '用户 ID，作为 memo
 COMMENT ON COLUMN ai_assistant.chat_messages.session_id IS '会话 ID，支持同一用户的多会话场景';
 COMMENT ON COLUMN ai_assistant.chat_messages.messages_json IS '存储序列化后的聊天消息列表（仅保留最近的 10 条，用于记忆窗口）';
 COMMENT ON COLUMN ai_assistant.chat_messages.message_count IS '当前保存的消息数量（记忆窗口大小，通常为 10）';
+
+
+DROP INDEX IF EXISTS idx_chat_messages_user_session CASCADE;
+DROP INDEX IF EXISTS idx_chat_messages_user_single CASCADE;
+
+-- 添加完整的唯一约束(覆盖所有记录,包括 session_id 为 NULL 的情况)
+ALTER TABLE ai_assistant.chat_messages
+ADD CONSTRAINT unique_user_session
+UNIQUE (user_id, session_id);

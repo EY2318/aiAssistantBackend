@@ -60,7 +60,7 @@ docker run -d \
 
 ### 主配置文件：application.yml
 
-主配置文件包含应用的基本配置，包括数据源、Redis、JWT、RAG 和 PgVector 等配置。
+主配置文件包含应用的基本配置，包括数据源、Redis、JWT、RAG、PgVector 和 AI 模型等配置。
 
 ```yaml
 spring:
@@ -92,15 +92,46 @@ jwt:
   access-token-expiration: 3600000             # Access Token 有效期（1小时，毫秒）
   refresh-token-expiration: 604800000          # Refresh Token 有效期（7天，毫秒）
 
+# LangChain4j 配置
 langchain4j:
   community:
     dashscope:
-      chat-model:
-        api-key: <API-KEY>                     # 通义千问 API Key
-        model-name: qwen-vl-max                # 聊天模型名称
       embedding-model:
         api-key: <API-KEY>                     # 通义千问 API Key
         model-name: text-embedding-v4          # 嵌入模型名称
+
+# AI 模型配置
+ai:
+  models:
+    # 模型配置列表，每个模型会自动创建 enableSearch=true 和 enableSearch=false 两个实例
+    - name: qwen-max          # 模型名称（用于选择模型）
+      api-key: <API-KEY>      # 通义千问 API Key（必填）
+      modelName: qwen-max    # 模型名称（必填），如：qwen-max、qwen-plus、qwen-turbo
+      temperature: 0.7        # 温度参数，控制输出的随机性（可选，默认 0.7）
+      maxTokens: 4096         # 最大输出 token 数（可选，默认 4096）
+      topP: null              # Top P 采样参数（可选）
+      topK: null              # Top K 采样参数（可选）
+      stops: []               # 停止词列表（可选），AI 遇到这些词时会停止生成
+      enabled: true           # 是否启用该模型（可选，默认 true）
+      description: "通义千问最强模型"  # 模型描述（可选）
+
+    # 可以添加更多模型配置
+    # - name: qwen-plus
+    #   api-key: <API-KEY>
+    #   modelName: qwen-plus
+    #   temperature: 0.7
+    #   maxTokens: 4096
+    #   stops: ["\n", "###"]  # 示例：遇到换行符或 ### 时停止生成
+    #   enabled: true
+    #   description: "通义千问增强模型"
+
+    # - name: qwen-turbo
+    #   api-key: <API-KEY>
+    #   modelName: qwen-turbo
+    #   temperature: 0.7
+    #   maxTokens: 4096
+    #   enabled: true
+    #   description: "通义千问快速模型"
 
 # RAG 文档切割配置
 rag:
@@ -154,11 +185,87 @@ jwt:
 langchain4j:
   community:
     dashscope:
-      chat-model:
-        api-key: your-dashscope-api-key
       embedding-model:
         api-key: your-dashscope-api-key
+
+ai:
+  models:
+    - name: qwen-max
+      api-key: your-dashscope-api-key
+      modelName: qwen-max
+      enabled: true
+      description: "通义千问最强模型"
 ```
+
+## AI 模型配置说明
+
+### 模型配置参数
+
+系统支持配置多个 AI 模型，每个模型可以独立配置以下参数：
+
+| 参数名 | 类型 | 必填 | 默认值 | 说明 |
+|--------|------|------|--------|------|
+| name | String | 是 | - | 模型名称（用于选择模型） |
+| api-key | String | 是 | - | 通义千问 API Key |
+| modelName | String | 是 | - | 模型名称（如：qwen-max、qwen-plus、qwen-turbo） |
+| temperature | Double | 否 | 0.7 | 温度参数，控制输出的随机性（0-1，越高越随机） |
+| maxTokens | Integer | 否 | 4096 | 最大输出 token 数 |
+| topP | Double | 否 | null | Top P 采样参数（0-1，控制输出的多样性） |
+| topK | Integer | 否 | null | Top K 采样参数（控制输出的多样性） |
+| stops | List<String> | 否 | [] | 停止词列表，AI 遇到这些词时会停止生成 |
+| enabled | Boolean | 否 | true | 是否启用该模型 |
+| description | String | 否 | null | 模型描述 |
+
+### 停止词（stops）配置说明
+
+停止词是一个字符串列表，当 AI 生成的输出中包含这些词时，会立即停止生成。这在以下场景中非常有用：
+
+1. **控制输出格式**：防止 AI 继续生成不需要的内容
+2. **多轮对话**：在生成特定标记后停止
+3. **代码生成**：在生成完特定代码块后停止
+
+**示例 1：遇到换行符时停止**
+```yaml
+ai:
+  models:
+    - name: qwen-max
+      api-key: your-api-key
+      modelName: qwen-max
+      stops: ["\n"]  # 遇到换行符时停止
+```
+
+**示例 2：遇到特定标记时停止**
+```yaml
+ai:
+  models:
+    - name: qwen-max
+      api-key: your-api-key
+      modelName: qwen-max
+      stops: ["###", "---", "END"]  # 遇到这些标记时停止
+```
+
+**示例 3：多语言停止词**
+```yaml
+ai:
+  models:
+    - name: qwen-max
+      api-key: your-api-key
+      modelName: qwen-max
+      stops: ["\n", "。", "！", "？", "###"]  # 支持中英文标点
+```
+
+**注意事项：**
+- 停止词列表为空时，AI 会正常生成直到达到 maxTokens 限制
+- 停止词匹配是精确匹配，区分大小写
+- 建议根据具体使用场景选择合适的停止词
+
+### 模型实例创建
+
+每个模型配置会自动创建两个实例：
+- **enableSearch=true**：启用网络搜索的实例
+- **enableSearch=false**：不启用网络搜索的实例
+
+在调用流式对话接口时，可以通过 `enableSearch` 参数选择使用哪个实例。
 
 ## 数据库表说明
 
@@ -209,10 +316,10 @@ CREATE TABLE ai_assistant.users (
 ```sql
 CREATE TABLE ai_assistant.chat_messages (
     id BIGSERIAL PRIMARY KEY,                  -- 消息 ID（自增主键）
-    user_id BIGINT NOT NULL,                   -- 用户 ID
-    session_id VARCHAR(100),                   -- 会话 ID（可选，支持多会话）
-    messages_json JSONB NOT NULL,              -- 消息 JSON 数据（仅保留最近的 10 条）
-    message_count INTEGER DEFAULT 0,           -- 当前保存的消息数量（记忆窗口大小）
+    user_id BIGINT NOT NULL,                   -- 用户 ID，作为记忆隔离的标识
+    session_id VARCHAR(500),                   -- 会话 ID（可选，支持同一用户的多会话场景，最大 500 字符）
+    messages_json JSONB NOT NULL,              -- 消息 JSON 数据（仅保留最近的 10 条，用于记忆窗口）
+    message_count INTEGER DEFAULT 0,           -- 当前保存的消息数量（记忆窗口大小，通常为 10）
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  -- 创建时间
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,  -- 更新时间
     CONSTRAINT fk_chat_messages_user FOREIGN KEY (user_id) REFERENCES ai_assistant.users(id) ON DELETE CASCADE
@@ -222,7 +329,7 @@ CREATE TABLE ai_assistant.chat_messages (
 **字段说明：**
 - `id`: 消息唯一标识，自增主键
 - `user_id`: 用户 ID，作为记忆隔离的标识
-- `session_id`: 会话 ID，可选，支持同一用户的多会话场景
+- `session_id`: 会话 ID，可选，支持同一用户的多会话场景（最大 500 字符）
 - `messages_json`: 存储序列化后的聊天消息列表（仅保留最近的 10 条，用于记忆窗口）
 - `message_count`: 当前保存的消息数量（记忆窗口大小，通常为 10）
 - `created_at`: 记录创建时间
@@ -367,3 +474,4 @@ UPDATE ai_assistant.users SET role = 'ADMIN' WHERE username = 'your_username';
 - 实现用户自定义RAG
 - 维护一个简单ai用于制取标题
 - 提示词/用户提示词
+- 可以像其他ai应用一样发放token和baseUrl用于在其他ai应用使用本ai

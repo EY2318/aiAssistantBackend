@@ -59,9 +59,8 @@ public interface ChatMessageMapper {
      * 使用 PostgreSQL 的 ON CONFLICT 语法实现 upsert
      *
      * @param chatMessageForStore 会话消息实体
-     * @return 保存或更新后的实体
      */
-    ChatMessageForStore saveOrUpdate(ChatMessageForStore chatMessageForStore);
+    void saveOrUpdate(ChatMessageForStore chatMessageForStore);
 
     /**
      * 删除用户的会话消息

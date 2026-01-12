@@ -38,6 +38,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
+        // 记录请求路径，帮助调试
+        String requestUri = request.getRequestURI();
+        log.debug("处理请求: {}", requestUri);
+
         try {
             // 优先从 Authorization 头获取 Token
             String token = extractTokenFromHeader(request);

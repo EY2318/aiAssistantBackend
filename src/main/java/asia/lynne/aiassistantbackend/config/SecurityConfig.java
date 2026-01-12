@@ -35,6 +35,10 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").permitAll()
                 // 聊天接口放行（通过 @PreAuthorize 控制权限）
                 .requestMatchers("/api/chat/**").permitAll()
+                // 兼容前端重复添加 /api 前缀的情况
+                .requestMatchers("/api/api/auth/**").permitAll()
+                .requestMatchers("/api/api/chat/**").permitAll()
+                .requestMatchers("/api/api/documents/**").permitAll()
                 // 静态资源放行
                 .requestMatchers("/js/**", "/css/**", "/images/**", "/favicon.ico").permitAll()
                 // 错误页面放行
