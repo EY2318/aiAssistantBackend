@@ -466,12 +466,17 @@ UPDATE ai_assistant.users SET role = 'ADMIN' WHERE username = 'your_username';
 - Maven
 
 ## 未来计划
+- 请求查阅RAG时会自动构建新的UserMessage 会被直接记录到历史记录数据库中 前端获取时要剔除
+- 
 - 深度思考
 - 解析文件聊天
+- 会话消息列表也分页显示
 - 重命名RAG文档/历史会话标题
 - 实现上下文整理 而非简单10条记忆
 - 实现完整历史记录
-- 实现用户自定义RAG
 - 维护一个简单ai用于制取标题
 - 提示词/用户提示词
 - 可以像其他ai应用一样发放token和baseUrl用于在其他ai应用使用本ai
+- 扩展用户管理
+- 添加MCP工具使用
+- 添加识图模型以实现识图功能

@@ -27,7 +27,17 @@ public class RefreshTokenService {
     public Long getUserIdByToken(String token) {
         String key = REFRESH_TOKEN_PREFIX + token;
         Object userId = redisTemplate.opsForValue().get(key);
-        return userId != null ? (Long) userId : null;
+        if (userId == null) {
+            return null;
+        }
+        if (userId instanceof Long) {
+            return (Long) userId;
+        } else if (userId instanceof Integer) {
+            return ((Integer) userId).longValue();
+        } else if (userId instanceof String) {
+            return Long.parseLong((String) userId);
+        }
+        throw new IllegalArgumentException("Invalid userId type: " + userId.getClass());
     }
 
     public String getTokenByUserId(Long userId) {

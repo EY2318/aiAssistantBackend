@@ -735,15 +735,15 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 
 ### 8. 下载文档
 
-下载指定文档的文件内容。
+下载指定文档的文件内容,返回文件流。
 
 **接口地址：** `GET /api/documents/{id}/download`
 
-**权限要求：** 所有认证用户
+**权限要求：** 所有认证用户(只能下载自己的文档或全局文档)
 
 **请求方式：** `GET`
 
-**请求参数：**
+**路径参数：**
 
 | 参数名 | 类型 | 必填 | 说明 |
 |--------|------|------|------|
@@ -757,16 +757,105 @@ Authorization: Bearer YOUR_ACCESS_TOKEN
 
 **响应：**
 
-- **Content-Type**: 根据文件类型自动设置
+- **Content-Type**: 根据文件类型自动设置(text/plain, application/pdf, text/markdown 等)
 - **Content-Disposition**: `attachment; filename="{原始文件名}"`
+- **Content-Length**: 文件大小(字节)
+
+**响应示例:**
+
+成功下载:
+```
+Content-Type: text/plain
+Content-Disposition: attachment; filename="document.txt"
+Content-Length: 1024
+
+这是文档内容...
+```
 
 **使用 curl:**
 
 ```bash
+# 下载文件(自动使用原始文件名)
 curl -X GET http://localhost:8080/api/documents/1/download \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
   -O -J
+
+# 下载文件并指定保存名称
+curl -X GET http://localhost:8080/api/documents/1/download \
+  -H "Authorization: Bearer YOUR_ACCESS_TOKEN" \
+  -o downloaded_file.txt
 ```
+
+**JavaScript 使用示例:**
+
+```javascript
+// 下载文档
+async function downloadDocument(documentId) {
+  const response = await fetch(`/api/documents/${documentId}/download`, {
+    method: 'GET',
+    headers: {
+      'Authorization': `Bearer ${accessToken}`
+    }
+  });
+  
+  if (response.ok) {
+    // 从响应头获取文件名
+    const contentDisposition = response.headers.get('Content-Disposition');
+    const fileName = contentDisposition
+      .split('filename=')[1]
+      .replace(/"/g, '');
+    
+    // 获取文件内容
+    const blob = await response.blob();
+    
+    // 创建下载链接
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    
+    // 清理
+    setTimeout(() => {
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    }, 0);
+  } else {
+    alert('下载失败');
+  }
+}
+```
+
+**错误响应:**
+
+文档不存在(404):
+```json
+{
+  "code": 404,
+  "message": "文档不存在",
+  "data": null
+}
+```
+
+无权访问(403):
+```
+HTTP/1.1 403 Forbidden
+```
+
+文件不存在(404):
+```
+HTTP/1.1 404 Not Found
+```
+
+**注意事项:**
+
+- ✅ **权限检查**: 只能下载自己的文档或全局文档
+- ✅ **文件名**: 使用原始文件名(不含 UUID)
+- ✅ **Content-Type**: 根据文件类型自动设置
+- ✅ **下载方式**: 使用 `attachment` 方式,触发浏览器下载
+- ⚠️ **文件大小**: 大文件下载可能需要较长时间
+- ⚠️ **网络错误**: 网络中断可能导致下载失败
 
 ### 9. 删除文档
 

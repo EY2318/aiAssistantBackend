@@ -17,12 +17,13 @@
 - **权限控制**: 基于角色的访问控制(RBAC),ADMIN 角色可访问文档管理接口
 - **会话记忆**: 支持多用户会话记忆隔离,已实现持久化存储
 - **流式控制**: 支持取消正在进行的流式对话
+- **SecurityContext 传播**: 配置 `MODE_INHERITABLETHREADLOCAL`,确保 SSE 流式响应中安全上下文正确传播
 
 ## 技术栈
 
 - **Java**: 21
 - **Spring Boot**: 3.5.9
-- **Spring Security**: 用于安全认证和授权
+- **Spring Security**: 用于安全认证和授权,配置 `MODE_INHERITABLETHREADLOCAL` 支持异步上下文
 - **MyBatis**: 3.0.5,持久层框架
 - **数据库**: PostgreSQL 14 with pgvector 插件
 - **缓存**: Redis 7
@@ -48,9 +49,11 @@ src/main/java/asia/lynne/aiassistantbackend/
 │   └── factory/
 │       └── DynamicModelFactory.java        # 动态模型工厂(支持多模型配置)
 ├── config/                                 # 配置类
+│   ├── JwtAuthenticationFilter.java         # JWT 认证过滤器
 │   ├── ModelConfigProperties.java          # 模型配置属性(从配置文件读取)
 │   ├── RedisConfig.java                    # Redis 配置
 │   ├── SecurityConfig.java                 # Spring Security 配置
+│   ├── SecurityContextHolderConfig.java    # SecurityContext 传播配置
 │   └── WebMvcConfig.java                   # Web MVC 配置
 ├── controller/                             # 控制器层
 │   ├── AuthController.java                 # 认证控制器
@@ -61,6 +64,7 @@ src/main/java/asia/lynne/aiassistantbackend/
 │   ├── ChatMessageRecord.java              # 聊天消息记录
 │   ├── LoginRequest.java                   # 登录请求
 │   ├── ModelInfo.java                      # 模型信息
+│   ├── PageResponse.java                    # 分页响应
 │   ├── RegisterRequest.java                # 注册请求
 │   ├── SessionInfo.java                    # 会话信息
 │   └── TokenResponse.java                  # Token 响应
@@ -392,6 +396,7 @@ mvn spring-boot:run
   - 方式 1: Cookie(推荐,自动管理,更安全)
   - 方式 2: JSON 响应(手动管理,更灵活)
 - **密码加密**: 使用 BCrypt 加密存储
+- **用户 ID 获取**: 从 `SecurityContext` 中获取 `Long` 类型的用户 ID
 
 ### 权限控制
 
@@ -400,6 +405,14 @@ mvn spring-boot:run
   - `ADMIN` 角色: 管理员,可访问文档管理接口,可上传全局文档
 - **权限注解**: 使用 `@PreAuthorize("hasRole('ADMIN')")` 进行方法级权限控制
 - **权限检查**: 在 `SecurityConfig` 中配置全局权限规则
+- **SSE 接口**: 流式接口在全局配置中放行,由 Controller 中的 `@PreAuthorize` 控制
+
+### SecurityContext 传播
+
+- **配置**: 使用 `MODE_INHERITABLETHREADLOCAL` 策略
+- **目的**: 确保 `SecurityContext` 在异步线程中正确传播
+- **应用场景**: SSE 流式响应、异步回调
+- **实现类**: `SecurityContextHolderConfig`
 
 ### RAG 配置
 
@@ -568,6 +581,7 @@ mvn spring-boot:run
 - Cookie 安全配置(HttpOnly, Secure, SameSite)
 - 基于角色的访问控制(RBAC)
 - 用户文档权限隔离
+- SecurityContext 传播支持异步操作
 
 ## 数据库表说明
 
@@ -932,6 +946,25 @@ curl -X POST http://localhost:8080/api/chat/cancel/{streamId} \
 - 用户只能取消属于自己会话的流式输出
 - 取消后,流式输出会立即停止
 
+### 15. 为什么 SSE 流式响应完成后会报错?
+
+这是因为在 SSE 流式响应完成后,异步上下文中的 `SecurityContext` 丢失,导致 `AuthorizationFilter` 拒绝访问。
+
+**解决方案:**
+- 配置 `SecurityContextHolderConfig` 使用 `MODE_INHERITABLETHREADLOCAL`
+- 在 `SecurityConfig` 中将 SSE 流式接口放行,由 Controller 中的 `@PreAuthorize` 控制
+
+**相关配置:**
+```java
+@Component
+public class SecurityContextHolderConfig {
+    @PostConstruct
+    public void configureSecurityContextHolder() {
+        SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_INHERITABLETHREADLOCAL);
+    }
+}
+```
+
 ## 相关文档
 
 - [API 文档](API.md) - 详细的 API 接口说明
@@ -1027,3 +1060,14 @@ curl -X POST http://localhost:8080/api/chat/cancel/{streamId} \
     - 会话列表显示会话标题、消息数量、更新时间等信息
     - 会话标题从第一条用户消息中提取
     - 支持删除单个会话或清空所有会话
+
+13. **SecurityContext 传播**:
+    - 使用 `MODE_INHERITABLETHREADLOCAL` 策略
+    - 确保 SSE 流式响应中安全上下文正确传播
+    - 避免异步回调中的权限检查失败
+    - SSE 接口在全局配置中放行,由 Controller 控制
+
+14. **异步操作**:
+    - SSE 流式响应使用异步处理
+    - `SessionIdValidationInterceptor` 已处理异步请求和已提交响应
+    - 确保异步上下文中的安全检查正常工作

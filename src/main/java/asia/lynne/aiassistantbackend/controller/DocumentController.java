@@ -18,8 +18,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -216,14 +216,12 @@ public class DocumentController {
      * 获取当前用户的文档列表
      * 返回用户上传的所有文档（包括私有和全局）
      *
-     * @param userDetails 用户认证信息
      * @return 文档列表
      */
     @GetMapping("/list")
-    public ApiResponse<List<DocumentRecord>> getUserDocuments(
-            @AuthenticationPrincipal UserDetails userDetails) {
+    public ApiResponse<List<DocumentRecord>> getUserDocuments() {
         
-        Long userId = getUserIdFromUserDetails(userDetails);
+        Long userId = getCurrentUserId();
         
         // 查询用户的所有文档（包括私有和全局）
         List<DocumentRecord> documents = documentRecordMapper.findByUserIdAndStatus(userId, 1);
@@ -236,13 +234,11 @@ public class DocumentController {
      * 获取全局文档列表
      * 返回所有全局文档（仅管理员可访问）
      *
-     * @param userDetails 用户认证信息
      * @return 全局文档列表
      */
     @GetMapping("/list/global")
     @PreAuthorize("hasRole('ADMIN')")
-    public ApiResponse<List<DocumentRecord>> getGlobalDocuments(
-            @AuthenticationPrincipal UserDetails userDetails) {
+    public ApiResponse<List<DocumentRecord>> getGlobalDocuments() {
         
         // 查询所有全局文档
         List<DocumentRecord> documents = documentRecordMapper.findGlobalDocuments(0L);
@@ -256,15 +252,13 @@ public class DocumentController {
      * 返回指定文档的基本信息（不包括文件内容）
      *
      * @param id 文档 ID
-     * @param userDetails 用户认证信息
      * @return 文档信息
      */
     @GetMapping("/{id}")
     public ApiResponse<DocumentRecord> getDocumentInfo(
-            @PathVariable Long id,
-            @AuthenticationPrincipal UserDetails userDetails) {
+            @PathVariable Long id) {
         
-        Long userId = getUserIdFromUserDetails(userDetails);
+        Long userId = getCurrentUserId();
         
         // 查询文档
         DocumentRecord document = documentRecordMapper.findById(id);
@@ -287,15 +281,13 @@ public class DocumentController {
      * 返回指定文档的文件内容
      *
      * @param id 文档 ID
-     * @param userDetails 用户认证信息
      * @return 文件内容
      */
     @GetMapping("/{id}/download")
     public ResponseEntity<Resource> downloadDocument(
-            @PathVariable Long id,
-            @AuthenticationPrincipal UserDetails userDetails) {
+            @PathVariable Long id) {
         
-        Long userId = getUserIdFromUserDetails(userDetails);
+        Long userId = getCurrentUserId();
         
         // 查询文档
         DocumentRecord document = documentRecordMapper.findById(id);
@@ -352,15 +344,13 @@ public class DocumentController {
      * 用户只能删除自己的文档
      *
      * @param id 文档 ID
-     * @param userDetails 用户认证信息
      * @return 删除结果
      */
     @DeleteMapping("/{id}")
     public ApiResponse<String> deleteDocument(
-            @PathVariable Long id,
-            @AuthenticationPrincipal UserDetails userDetails) {
+            @PathVariable Long id) {
         
-        Long userId = getUserIdFromUserDetails(userDetails);
+        Long userId = getCurrentUserId();
         
         // 查询文档
         DocumentRecord document = documentRecordMapper.findById(id);
@@ -420,14 +410,20 @@ public class DocumentController {
     }
     
     /**
-     * 从 UserDetails 中提取用户 ID
+     * 从 SecurityContext 中获取当前用户 ID
      */
-    private Long getUserIdFromUserDetails(UserDetails userDetails) {
-        try {
-            return Long.parseLong(userDetails.getUsername());
-        } catch (NumberFormatException e) {
-            log.error("无法从 UserDetails 中解析用户 ID: {}", userDetails.getUsername(), e);
-            throw new RuntimeException("用户 ID 格式错误", e);
+    private Long getCurrentUserId() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new RuntimeException("用户未认证");
+        }
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof Long) {
+            return (Long) principal;
+        } else if (principal instanceof Integer) {
+            return ((Integer) principal).longValue();
+        } else {
+            throw new RuntimeException("无法识别的用户类型: " + principal.getClass());
         }
     }
 }

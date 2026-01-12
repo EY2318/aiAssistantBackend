@@ -33,18 +33,23 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 // 认证接口放行
                 .requestMatchers("/api/auth/**").permitAll()
-                // 聊天接口放行（通过 @PreAuthorize 控制权限）
-                .requestMatchers("/api/chat/**").permitAll()
+                // SSE 流式接口放行（由 Controller 中的 @PreAuthorize 控制）
+                .requestMatchers("/api/chat/stream/**").permitAll()
+                .requestMatchers("/api/chat/cancel/**").permitAll()
+                // 聊天接口需要认证（通过 @PreAuthorize 控制具体权限）
+                .requestMatchers("/api/chat/**").authenticated()
+                // 文档管理接口需要认证（具体权限由 Controller 中的 @PreAuthorize 控制）
+                .requestMatchers("/api/documents/**").authenticated()
                 // 兼容前端重复添加 /api 前缀的情况
                 .requestMatchers("/api/api/auth/**").permitAll()
-                .requestMatchers("/api/api/chat/**").permitAll()
-                .requestMatchers("/api/api/documents/**").permitAll()
+                .requestMatchers("/api/api/chat/stream/**").permitAll()
+                .requestMatchers("/api/api/chat/cancel/**").permitAll()
+                .requestMatchers("/api/api/chat/**").authenticated()
+                .requestMatchers("/api/api/documents/**").authenticated()
                 // 静态资源放行
                 .requestMatchers("/js/**", "/css/**", "/images/**", "/favicon.ico").permitAll()
                 // 错误页面放行
                 .requestMatchers("/error").permitAll()
-                // RAG 文档管理接口需要 ADMIN 角色
-                .requestMatchers("/api/documents/**").hasRole("ADMIN")
                 // 其他所有请求需要认证
                 .anyRequest().authenticated()
             )

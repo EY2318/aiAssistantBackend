@@ -46,10 +46,17 @@ public class DocumentIngestionService {
      */
     private Long getCurrentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.getPrincipal() instanceof asia.lynne.aiassistantbackend.entity.User) {
-            return ((asia.lynne.aiassistantbackend.entity.User) authentication.getPrincipal()).getId();
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw new IllegalStateException("用户未认证");
         }
-        throw new IllegalStateException("未找到当前用户信息");
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof Long) {
+            return (Long) principal;
+        } else if (principal instanceof Integer) {
+            return ((Integer) principal).longValue();
+        } else {
+            throw new IllegalStateException("无法识别的用户类型: " + principal.getClass());
+        }
     }
 
     /**

@@ -19,6 +19,10 @@ public class UserService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
 
+    public User findById(Long id) {
+        return userMapper.findById(id);
+    }
+
     public User findByUsername(String username) {
         return userMapper.findByUsername(username);
     }

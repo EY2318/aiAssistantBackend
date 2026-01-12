@@ -75,7 +75,11 @@ public class AuthService {
         }
 
         Long userId = jwtUtil.extractUserId(refreshToken);
-        User user = userService.findByUsername(userService.findByUsername(String.valueOf(userId)).getUsername());
+        User user = userService.findById(userId);
+
+        if (user == null) {
+            throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+        }
 
         String newAccessToken = jwtUtil.generateAccessToken(user.getId(), user.getUsername(), user.getRole());
         String newRefreshToken = jwtUtil.generateRefreshToken(user.getId());
