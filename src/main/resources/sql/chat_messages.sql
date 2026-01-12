@@ -27,10 +27,22 @@ COMMENT ON COLUMN ai_assistant.chat_messages.messages_json IS '存储序列化�
 COMMENT ON COLUMN ai_assistant.chat_messages.message_count IS '当前保存的消息数量（记忆窗口大小，通常为 10）';
 
 
-DROP INDEX IF EXISTS idx_chat_messages_user_session CASCADE;
-DROP INDEX IF EXISTS idx_chat_messages_user_single CASCADE;
-
--- 添加完整的唯一约束(覆盖所有记录,包括 session_id 为 NULL 的情况)
-ALTER TABLE ai_assistant.chat_messages
-ADD CONSTRAINT unique_user_session
-UNIQUE (user_id, session_id);
+-- 添加完整的唯一约束（覆盖所有记录，包括 session_id 为 NULL 的情况）
+-- 使用 DO 块来避免重复添加约束时报错
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint 
+        WHERE conname = 'unique_user_session' 
+        AND conrelid = 'ai_assistant.chat_messages'::regclass
+    ) THEN
+        -- 先删除可能存在的索引
+        DROP INDEX IF EXISTS idx_chat_messages_user_session CASCADE;
+        DROP INDEX IF EXISTS idx_chat_messages_user_single CASCADE;
+        
+        -- 添加唯一约束
+        ALTER TABLE ai_assistant.chat_messages
+        ADD CONSTRAINT unique_user_session
+        UNIQUE (user_id, session_id);
+    END IF;
+END $$;

@@ -467,7 +467,6 @@ UPDATE ai_assistant.users SET role = 'ADMIN' WHERE username = 'your_username';
 
 ## 未来计划
 - 请求查阅RAG时会自动构建新的UserMessage 会被直接记录到历史记录数据库中 前端获取时要剔除
-- 
 - 深度思考
 - 解析文件聊天
 - 会话消息列表也分页显示

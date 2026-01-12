@@ -7,7 +7,6 @@ import asia.lynne.aiassistantbackend.service.DocumentIngestionService;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.filter.comparison.IsEqualTo;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.Setter;
@@ -61,7 +60,12 @@ public class DocumentController {
      */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<String> uploadDocument(
-            @RequestParam("file") @NotEmpty(message = "文件不能为空") MultipartFile file) {
+            @RequestParam("file") MultipartFile file) {
+
+        // 验证文件是否为空
+        if (file == null || file.isEmpty()) {
+            return ApiResponse.error(400, "文件不能为空");
+        }
 
         // 验证文件大小（限制为 10MB）
         if (file.getSize() > 10 * 1024 * 1024) {
@@ -104,7 +108,12 @@ public class DocumentController {
      */
     @PostMapping(value = "/upload/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<String> uploadDocuments(
-            @RequestParam("files") @NotEmpty(message = "文件列表不能为空") List<MultipartFile> files) {
+            @RequestParam("files") List<MultipartFile> files) {
+
+        // 验证文件列表是否为空
+        if (files == null || files.isEmpty()) {
+            return ApiResponse.error(400, "文件列表不能为空");
+        }
 
         if (files.size() > 10) {
             return ApiResponse.error(400, "一次最多上传 10 个文件");
@@ -179,7 +188,12 @@ public class DocumentController {
     @PostMapping(value = "/upload/global", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<String> uploadGlobalDocument(
-            @RequestParam("file") @NotEmpty(message = "文件不能为空") MultipartFile file) {
+            @RequestParam("file") MultipartFile file) {
+
+        // 验证文件是否为空
+        if (file == null || file.isEmpty()) {
+            return ApiResponse.error(400, "文件不能为空");
+        }
 
         // 验证文件大小（限制为 10MB）
         if (file.getSize() > 10 * 1024 * 1024) {
